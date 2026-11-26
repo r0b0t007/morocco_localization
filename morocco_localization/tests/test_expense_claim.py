@@ -42,7 +42,11 @@ def _ensure_fiscal_year(company: str) -> None:
 
 
 def _ensure_company() -> None:
-	# A fresh site (CI) has no Party Types; GL entries check the party account against this type.
+	# A fresh site (CI) skips the setup wizard, so it lacks records that ERPNext expects when a
+	# company is created (its default warehouses link to this type).
+	if not frappe.db.exists("Warehouse Type", "Transit"):
+		frappe.get_doc({"doctype": "Warehouse Type", "name": "Transit"}).insert(ignore_permissions=True)
+	# Nor does it have Party Types; GL entries check the party account against this type.
 	if not frappe.db.exists("Party Type", "Employee"):
 		frappe.get_doc({"doctype": "Party Type", "party_type": "Employee", "account_type": "Payable"}).insert(
 			ignore_permissions=True
