@@ -64,10 +64,12 @@ jobs:
       - name: Install apps
         working-directory: /home/runner/frappe-bench
         run: |
-          bench get-app --branch version-16 erpnext
+          bench get-app --skip-assets --branch version-16 erpnext
+          bench get-app --skip-assets --branch version-16 hrms
           bench get-app morocco_localization $GITHUB_WORKSPACE/apps/morocco_localization
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin --mariadb-user-host-login-scope='%' test_site
+          bench --site test_site install-app hrms
           bench --site test_site install-app morocco_localization
         env:
           CI: 'Yes'

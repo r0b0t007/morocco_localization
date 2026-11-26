@@ -159,13 +159,12 @@ required_apps = ["erpnext"]
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {
+	# Frappe HRMS, when installed (CHW-379). This app does not require HRMS.
+	"Expense Claim": {
+		"validate": "morocco_localization.expense_claim.validate",
+	},
+}
 
 # Scheduled Tasks
 # ---------------
