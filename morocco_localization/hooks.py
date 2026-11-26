@@ -1,6 +1,6 @@
 app_name = "morocco_localization"
 app_title = "Morocco Localization"
-app_publisher = "Bangicode SARL"
+app_publisher = "Fake Company SARL"
 app_description = "Moroccan localization for ERPNext: CGNC chart, TVA, ICE/IF/RC, art. 145 print formats, SIMPL-TVA, payment delays, cash rules, cheques and LCN"
 app_email = "ahmedchioua@gmail.com"
 app_license = "gpl-3.0"

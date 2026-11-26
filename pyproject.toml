@@ -1,7 +1,7 @@
 [project]
 name = "morocco_localization"
 authors = [
-    { name = "Bangicode SARL", email = "ahmedchioua@gmail.com"}
+    { name = "Fake Company SARL", email = "ahmedchioua@gmail.com"}
 ]
 description = "Moroccan localization for ERPNext: CGNC chart, TVA, ICE/IF/RC, art. 145 print formats, SIMPL-TVA, payment delays, cash rules, cheques and LCN"
 requires-python = ">=3.14"
