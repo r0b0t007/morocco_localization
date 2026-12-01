@@ -25,6 +25,7 @@ ABBR = "TLN"
 OTHER_COMPANY = "_Test LN Other Company"
 CUSTOMER = "_Test LN Customer"
 ITEM = "_Test LN Service"
+PRICE_LIST = "_Test LN Price List"
 INVOICES = "TFA-.ABBR.-.YYYY.-.####"
 CREDIT_NOTES = "TAV-.ABBR.-.YYYY.-.####"
 SAVEPOINT = "test_invoice_numbering"
@@ -95,6 +96,15 @@ def _ensure_records() -> None:
 		{"item_code": ITEM, "item_group": item_group, "stock_uom": "_Test LN Unit", "is_stock_item": 0},
 	)
 	_ensure("Customer", CUSTOMER, {"customer_name": CUSTOMER})
+	_ensure(
+		"Price List",
+		PRICE_LIST,
+		{
+			"price_list_name": PRICE_LIST,
+			"selling": 1,
+			"currency": frappe.db.get_value("Company", COMPANY, "default_currency"),
+		},
+	)
 
 
 def invoice(
@@ -106,6 +116,12 @@ def invoice(
 			"doctype": "Sales Invoice",
 			"company": company,
 			"customer": CUSTOMER,
+			# A fresh site defaults to another currency: invoice in the company's.
+			"currency": frappe.get_cached_value("Company", company, "default_currency"),
+			"conversion_rate": 1,
+			"selling_price_list": PRICE_LIST,
+			"price_list_currency": frappe.get_cached_value("Company", company, "default_currency"),
+			"plc_conversion_rate": 1,
 			"set_posting_time": 1,
 			"posting_date": posting_date,
 			"due_date": posting_date,

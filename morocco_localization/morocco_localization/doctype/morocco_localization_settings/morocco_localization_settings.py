@@ -58,7 +58,7 @@ class MoroccoLocalizationSettings(Document):
 			frappe.throw(_("Les factures et les avoirs doivent avoir des séries de début différent."))
 
 		drafts = frappe.get_meta("Sales Invoice").get_field("naming_series").options or ""
-		for draft in filter(None, (line.strip() for line in drafts.split("\n"))):
+		for draft in [line.strip() for line in drafts.split("\n") if line.strip()]:
 			start = draft.split(".", 1)[0]
 			if overlaps(start, invoice) or overlaps(start, credit_note):
 				frappe.throw(
