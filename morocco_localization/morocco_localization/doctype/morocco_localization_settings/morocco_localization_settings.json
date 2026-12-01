@@ -1,0 +1,80 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 18:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "invoice_numbering_section",
+  "legal_invoice_numbering",
+  "invoice_series",
+  "credit_note_series",
+  "numbering_start_date"
+ ],
+ "fields": [
+  {
+   "fieldname": "invoice_numbering_section",
+   "fieldtype": "Section Break",
+   "label": "Numérotation des factures"
+  },
+  {
+   "default": "0",
+   "description": "Un brouillon garde un numéro provisoire. À la validation, la facture prend le numéro suivant de sa série : une suite continue, sans trou, dans l'ordre des dates. Une facture validée ne peut plus être annulée : une erreur se corrige par un avoir. Une fois des factures numérotées, la numérotation ne peut plus être coupée ni ses séries changées.",
+   "fieldname": "legal_invoice_numbering",
+   "fieldtype": "Check",
+   "label": "Numéroter les factures à la validation"
+  },
+  {
+   "default": "FA-.YYYY.-.#####",
+   "depends_on": "legal_invoice_numbering",
+   "description": "YYYY : année de la date de facture (YY : sur deux chiffres). ABBR : abréviation de la société, obligatoire avec plusieurs sociétés. ##### : le numéro, sur autant de chiffres. FA-.YYYY.-.##### donne FA-2026-00001, puis FA-2027-00001 l'année suivante. Factures et notes de débit.",
+   "fieldname": "invoice_series",
+   "fieldtype": "Data",
+   "label": "Série des factures",
+   "mandatory_depends_on": "legal_invoice_numbering"
+  },
+  {
+   "default": "AV-.YYYY.-.#####",
+   "depends_on": "legal_invoice_numbering",
+   "description": "Série des avoirs (factures de retour), sur le même modèle.",
+   "fieldname": "credit_note_series",
+   "fieldtype": "Data",
+   "label": "Série des avoirs",
+   "mandatory_depends_on": "legal_invoice_numbering"
+  },
+  {
+   "depends_on": "legal_invoice_numbering",
+   "description": "Aucune facture ne peut être datée avant ce jour : le passage depuis l'ancien système. Les compteurs des séries partent de zéro.",
+   "fieldname": "numbering_start_date",
+   "fieldtype": "Date",
+   "label": "Début de la numérotation"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-01 19:00:00",
+ "modified_by": "Administrator",
+ "module": "Morocco Localization",
+ "name": "Morocco Localization Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "read": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
