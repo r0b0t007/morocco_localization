@@ -160,6 +160,11 @@ required_apps = ["erpnext"]
 # Hook on document methods and events
 
 doc_events = {
+	# Deleting the draft with a naming rule's last number gives it back, as Frappe does for a
+	# naming series: continuous invoice numbers (CHW-109).
+	"*": {
+		"on_trash": "morocco_localization.numbering.give_back_last_rule_number",
+	},
 	# Frappe HRMS, when installed (CHW-379). This app does not require HRMS.
 	"Expense Claim": {
 		"validate": "morocco_localization.expense_claim.validate",
