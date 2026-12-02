@@ -371,9 +371,17 @@ class TestInvoiceNumbering(IntegrationTestCase):
 		# A site set up in French has ERPNext's credit note heading under its French name.
 		original = submitted()
 		draft = invoice(is_return=1, return_against=original.name)
-		draft.select_print_heading = frappe._("Credit Note", lang="fr")
-		self.assertNotEqual(draft.select_print_heading, "Credit Note")
-		with patch.object(frappe.db, "get_default", return_value="fr"):
+		# A fresh CI site has no compiled translations: give the French name here.
+		french = {"Credit Note": "Note de crédit", "Debit Note": "Note de débit"}
+
+		def translate(message, lang=None, context=None):
+			return french.get(message, message) if lang == "fr" else message
+
+		draft.select_print_heading = "Note de crédit"
+		with (
+			patch.object(frappe.db, "get_default", return_value="fr"),
+			patch.object(invoice_numbering, "_", side_effect=translate),
+		):
 			draft.run_method("before_print", frappe._dict())
 		self.assertIsNone(draft.select_print_heading)
 
