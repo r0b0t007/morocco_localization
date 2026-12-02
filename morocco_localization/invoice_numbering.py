@@ -204,6 +204,14 @@ def before_cancel(doc, method=None) -> None:
 STANDARD_HEADINGS = ("Credit Note", "Debit Note")
 
 
+def standard_headings() -> set[str]:
+	"""ERPNext's credit and debit note Print Headings. ERPNext names them in the language of the
+	site's setup (_("Credit Note") at install) and sets them on returns the same way: match the
+	English names and their translation in the site's and the user's language."""
+	langs = {frappe.db.get_default("lang"), frappe.local.lang} - {None}
+	return {*STANDARD_HEADINGS} | {_(heading, lang=lang) for heading in STANDARD_HEADINGS for lang in langs}
+
+
 def before_print(doc, method=None, print_settings=None) -> None:
 	"""Sales Invoice: a draft prints as a draft, not as an invoice.
 
@@ -216,7 +224,7 @@ def before_print(doc, method=None, print_settings=None) -> None:
 	"""
 	if not doc.docstatus.is_draft() or not is_enabled():
 		return
-	if doc.get("select_print_heading") in STANDARD_HEADINGS:
+	if doc.get("select_print_heading") in standard_headings():
 		doc.select_print_heading = None
 	if cint(doc.is_return):
 		doc.print_heading = _("Brouillon d'avoir")

@@ -367,6 +367,16 @@ class TestInvoiceNumbering(IntegrationTestCase):
 		self.assertIsNone(draft.select_print_heading)
 		self.assertEqual(draft.print_heading, "Brouillon d'avoir")
 
+	def test_draft_credit_note_heading_in_the_site_language_gives_way(self):
+		# A site set up in French has ERPNext's credit note heading under its French name.
+		original = submitted()
+		draft = invoice(is_return=1, return_against=original.name)
+		draft.select_print_heading = frappe._("Credit Note", lang="fr")
+		self.assertNotEqual(draft.select_print_heading, "Credit Note")
+		with patch.object(frappe.db, "get_default", return_value="fr"):
+			draft.run_method("before_print", frappe._dict())
+		self.assertIsNone(draft.select_print_heading)
+
 	def test_draft_keeps_a_heading_picked_by_the_user(self):
 		draft = invoice()
 		draft.select_print_heading = "Facture proforma"
