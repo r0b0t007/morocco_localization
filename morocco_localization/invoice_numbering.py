@@ -8,9 +8,10 @@ validated in another order than they were made break the date order.
 With "Numéroter les factures à la validation" on (Morocco Localization Settings):
 
 - A draft keeps its provisional name (the Sales Invoice naming series, e.g. BROUILLON-00012).
-  A draft handed to a customer is never taken for an invoice: every format prints the DRAFT line
-  (Print Settings, kept on), and the standard formats are headed "Brouillon de facture" (or
-  "Brouillon d'avoir") and "sans valeur de facture".
+  A draft handed to a customer is never taken for an invoice: Frappe's two print templates (the
+  standard header and the format builder's layouts) print the DRAFT line, kept on in Print
+  Settings, and the standard header also says "Brouillon de facture" and "sans valeur de
+  facture". A custom Jinja format must show it itself (doc.docstatus == 0).
 - On submit it takes the next number of its series. Invoices (debit notes included) and credit
   notes have separate series; the year comes from the invoice date, and .ABBR. gives each
   company its own series: FA-.YYYY.-.##### gives FA-2026-00001, then FA-2027-00001.
@@ -200,32 +201,60 @@ def before_cancel(doc, method=None) -> None:
 	)
 
 
+STANDARD_HEADINGS = ("Credit Note", "Debit Note")
+
+
 def before_print(doc, method=None, print_settings=None) -> None:
 	"""Sales Invoice: a draft prints as a draft, not as an invoice.
 
-	Sets the heading the print header shows (standard and builder formats, PDFs sent by email).
-	The changes stay in memory: printing never saves the document. select_print_heading is
-	cleared because the header prefers it, and credit notes get "Credit Note" there.
+	For formats that render Frappe's standard header (the Standard format, PDFs sent by email with
+	it): the heading becomes "Brouillon de facture" (or d'avoir, de note de débit) and the line
+	under it "<name> · sans valeur de facture". ERPNext's Credit Note and Debit Note headings give
+	way, as the header prefers them; a heading picked by the user (a proforma) is kept, with the
+	same line under it. The format builder's layouts ignore all this: see keep_draft_heading.
+	The changes stay in memory: printing never saves the document.
 	"""
 	if not doc.docstatus.is_draft() or not is_enabled():
 		return
-	doc.select_print_heading = None
-	doc.print_heading = _("Brouillon d'avoir") if cint(doc.is_return) else _("Brouillon de facture")
+	if doc.get("select_print_heading") in STANDARD_HEADINGS:
+		doc.select_print_heading = None
+	if cint(doc.is_return):
+		doc.print_heading = _("Brouillon d'avoir")
+	elif cint(doc.get("is_debit_note")):
+		doc.print_heading = _("Brouillon de note de débit")
+	else:
+		doc.print_heading = _("Brouillon de facture")
 	doc.sub_heading = _("{0} · sans valeur de facture").format(doc.name)
 
 
-def keep_draft_heading(doc, method=None) -> None:
-	"""Print Settings: drafts keep their DRAFT line while invoices are numbered at validation.
+def ensure_draft_heading() -> None:
+	"""Tick "Always add Draft heading" in Print Settings, saved so that its history shows it."""
+	print_settings = frappe.get_single("Print Settings")
+	if not cint(print_settings.add_draft_heading):
+		print_settings.add_draft_heading = 1
+		print_settings.save(ignore_permissions=True)
 
-	The format builder's layouts (ERPNext's Sales Invoice Classic, the default) ignore the heading
-	set in before_print: this line is the only draft mark they print.
+
+def keep_draft_heading(doc, method=None) -> None:
+	"""Print Settings: the DRAFT line stays on while invoices are numbered at validation.
+
+	The format builder's layouts (ERPNext's Sales Invoice Classic, the default) print no heading
+	from before_print: this line is their only draft mark. The setting is site-wide, so drafts of
+	every document type keep the line. Only a change to the box is refused, and not in tests
+	(Frappe's own print tests turn it off).
 	"""
-	if is_enabled() and not cint(doc.add_draft_heading):
+	if (
+		is_enabled()
+		and not cint(doc.add_draft_heading)
+		and doc.has_value_changed("add_draft_heading")
+		and not frappe.flags.in_test
+	):
 		frappe.throw(
 			_(
-				"Les factures sont numérotées à la validation : un brouillon s'imprime toujours avec la "
-				"mention BROUILLON. Gardez cette case cochée."
-			)
+				"Les factures sont numérotées à la validation : tout brouillon (facture, devis, commande, "
+				"BL…) s'imprime avec la mention BROUILLON. Gardez « {0} » cochée."
+			).format(_(frappe.get_meta("Print Settings").get_label("add_draft_heading"))),
+			title=_("Mention brouillon obligatoire"),
 		)
 
 

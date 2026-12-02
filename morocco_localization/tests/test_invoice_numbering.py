@@ -325,25 +325,38 @@ class TestInvoiceNumbering(IntegrationTestCase):
 		self.assertIn("Brouillon de facture", html)
 		self.assertIn(f"{draft.name} · sans valeur de facture", html)
 
-	def test_builder_format_prints_the_draft_line(self):
+	def test_turning_numbering_on_makes_builder_formats_print_the_draft_line(self):
 		# ERPNext's builder layout ignores the heading: the DRAFT line is its draft mark.
-		frappe.db.set_single_value("Print Settings", "add_draft_heading", 1)
+		frappe.db.set_single_value("Print Settings", "add_draft_heading", 0)
+		self.settings_doc().run_method("on_update")
+		self.assertEqual(frappe.db.get_single_value("Print Settings", "add_draft_heading"), 1)
 		draft = invoice()
 		html = frappe.get_print(
 			"Sales Invoice", draft.name, "Sales Invoice Classic", doc=draft, no_letterhead=1
 		)
 		self.assertIn('document-status="draft"', html)
 
+	def test_numbering_off_leaves_print_settings_alone(self):
+		frappe.db.set_single_value("Print Settings", "add_draft_heading", 0)
+		self.settings_doc(legal_invoice_numbering=0).run_method("on_update")
+		self.assertEqual(frappe.db.get_single_value("Print Settings", "add_draft_heading"), 0)
+
 	def test_draft_line_cannot_be_turned_off(self):
+		frappe.db.set_single_value("Print Settings", "add_draft_heading", 1)
 		print_settings = frappe.get_doc("Print Settings")
 		print_settings.add_draft_heading = 0
-		with self.assertRaisesRegex(frappe.ValidationError, "BROUILLON"):
-			print_settings.save()
+		# Allowed in tests (Frappe's own print tests turn it off): check as outside of them.
+		with patch.dict(frappe.flags, {"in_test": False}):
+			with self.assertRaisesRegex(frappe.ValidationError, "BROUILLON"):
+				print_settings.save()
 
-	def test_turning_numbering_on_adds_the_draft_line(self):
-		frappe.db.set_single_value("Print Settings", "add_draft_heading", 0)
-		self.settings_doc().run_method("on_update")
-		self.assertEqual(frappe.db.get_single_value("Print Settings", "add_draft_heading"), 1)
+	def test_draft_line_can_be_turned_off_without_numbering(self):
+		self.settings.legal_invoice_numbering = 0
+		frappe.db.set_single_value("Print Settings", "add_draft_heading", 1)
+		print_settings = frappe.get_doc("Print Settings")
+		print_settings.add_draft_heading = 0
+		with patch.dict(frappe.flags, {"in_test": False}):
+			print_settings.save()
 
 	def test_draft_credit_note_prints_as_a_draft(self):
 		original = submitted()
@@ -353,6 +366,13 @@ class TestInvoiceNumbering(IntegrationTestCase):
 		draft.run_method("before_print", frappe._dict())
 		self.assertIsNone(draft.select_print_heading)
 		self.assertEqual(draft.print_heading, "Brouillon d'avoir")
+
+	def test_draft_keeps_a_heading_picked_by_the_user(self):
+		draft = invoice()
+		draft.select_print_heading = "Facture proforma"
+		draft.run_method("before_print", frappe._dict())
+		self.assertEqual(draft.select_print_heading, "Facture proforma")
+		self.assertEqual(draft.sub_heading, f"{draft.name} · sans valeur de facture")
 
 	def test_validated_invoice_prints_its_heading(self):
 		doc = submitted()
