@@ -171,9 +171,13 @@ doc_events = {
 		"before_submit": "morocco_localization.invoice_numbering.before_submit",
 		"on_submit": "morocco_localization.invoice_numbering.on_submit",
 		"before_cancel": "morocco_localization.invoice_numbering.before_cancel",
+		"before_print": "morocco_localization.invoice_numbering.before_print",
 	},
 	"Auto Repeat": {
 		"validate": "morocco_localization.invoice_numbering.validate_auto_repeat",
+	},
+	"Print Settings": {
+		"validate": "morocco_localization.invoice_numbering.keep_draft_heading",
 	},
 	# Frappe HRMS, when installed (CHW-379). This app does not require HRMS.
 	"Expense Claim": {

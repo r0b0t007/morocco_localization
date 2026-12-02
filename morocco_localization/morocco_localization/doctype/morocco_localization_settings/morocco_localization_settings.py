@@ -6,6 +6,7 @@ from frappe.utils import cint
 from morocco_localization.invoice_numbering import (
 	COMPANY_PART,
 	SETTINGS,
+	ensure_draft_heading,
 	parse_series,
 	series_key,
 	series_pattern,
@@ -25,6 +26,11 @@ class MoroccoLocalizationSettings(Document):
 		if cint(self.legal_invoice_numbering):
 			self.validate_invoice_series()
 			self.refuse_recurring_submit()
+
+	def on_update(self):
+		# Drafts print with the DRAFT line, the only draft mark of the format builder's layouts.
+		if cint(self.legal_invoice_numbering):
+			ensure_draft_heading()
 
 	def previous(self):
 		return self.get_doc_before_save() or (
