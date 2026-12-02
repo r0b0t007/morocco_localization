@@ -8,6 +8,9 @@ validated in another order than they were made break the date order.
 With "Numéroter les factures à la validation" on (Morocco Localization Settings):
 
 - A draft keeps its provisional name (the Sales Invoice naming series, e.g. BROUILLON-00012).
+  A draft handed to a customer is never taken for an invoice: every format prints the DRAFT line
+  (Print Settings, kept on), and the standard formats are headed "Brouillon de facture" (or
+  "Brouillon d'avoir") and "sans valeur de facture".
 - On submit it takes the next number of its series. Invoices (debit notes included) and credit
   notes have separate series; the year comes from the invoice date, and .ABBR. gives each
   company its own series: FA-.YYYY.-.##### gives FA-2026-00001, then FA-2027-00001.
@@ -195,6 +198,35 @@ def before_cancel(doc, method=None) -> None:
 		),
 		title=_("Annulation impossible"),
 	)
+
+
+def before_print(doc, method=None, print_settings=None) -> None:
+	"""Sales Invoice: a draft prints as a draft, not as an invoice.
+
+	Sets the heading the print header shows (standard and builder formats, PDFs sent by email).
+	The changes stay in memory: printing never saves the document. select_print_heading is
+	cleared because the header prefers it, and credit notes get "Credit Note" there.
+	"""
+	if not doc.docstatus.is_draft() or not is_enabled():
+		return
+	doc.select_print_heading = None
+	doc.print_heading = _("Brouillon d'avoir") if cint(doc.is_return) else _("Brouillon de facture")
+	doc.sub_heading = _("{0} · sans valeur de facture").format(doc.name)
+
+
+def keep_draft_heading(doc, method=None) -> None:
+	"""Print Settings: drafts keep their DRAFT line while invoices are numbered at validation.
+
+	The format builder's layouts (ERPNext's Sales Invoice Classic, the default) ignore the heading
+	set in before_print: this line is the only draft mark they print.
+	"""
+	if is_enabled() and not cint(doc.add_draft_heading):
+		frappe.throw(
+			_(
+				"Les factures sont numérotées à la validation : un brouillon s'imprime toujours avec la "
+				"mention BROUILLON. Gardez cette case cochée."
+			)
+		)
 
 
 def validate_auto_repeat(doc, method=None) -> None:

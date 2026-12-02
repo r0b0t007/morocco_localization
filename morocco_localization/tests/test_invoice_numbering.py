@@ -317,6 +317,55 @@ class TestInvoiceNumbering(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			validate_auto_repeat(repeat)
 
+	# Print
+
+	def test_draft_prints_as_a_draft(self):
+		draft = invoice()
+		html = frappe.get_print("Sales Invoice", draft.name, "Standard", doc=draft, no_letterhead=1)
+		self.assertIn("Brouillon de facture", html)
+		self.assertIn(f"{draft.name} · sans valeur de facture", html)
+
+	def test_builder_format_prints_the_draft_line(self):
+		# ERPNext's builder layout ignores the heading: the DRAFT line is its draft mark.
+		frappe.db.set_single_value("Print Settings", "add_draft_heading", 1)
+		draft = invoice()
+		html = frappe.get_print(
+			"Sales Invoice", draft.name, "Sales Invoice Classic", doc=draft, no_letterhead=1
+		)
+		self.assertIn('document-status="draft"', html)
+
+	def test_draft_line_cannot_be_turned_off(self):
+		print_settings = frappe.get_doc("Print Settings")
+		print_settings.add_draft_heading = 0
+		with self.assertRaisesRegex(frappe.ValidationError, "BROUILLON"):
+			print_settings.save()
+
+	def test_turning_numbering_on_adds_the_draft_line(self):
+		frappe.db.set_single_value("Print Settings", "add_draft_heading", 0)
+		self.settings_doc().run_method("on_update")
+		self.assertEqual(frappe.db.get_single_value("Print Settings", "add_draft_heading"), 1)
+
+	def test_draft_credit_note_prints_as_a_draft(self):
+		original = submitted()
+		draft = invoice(is_return=1, return_against=original.name)
+		# make_return gives credit notes this heading; the header would prefer it.
+		draft.select_print_heading = "Credit Note"
+		draft.run_method("before_print", frappe._dict())
+		self.assertIsNone(draft.select_print_heading)
+		self.assertEqual(draft.print_heading, "Brouillon d'avoir")
+
+	def test_validated_invoice_prints_its_heading(self):
+		doc = submitted()
+		doc.run_method("before_print", frappe._dict())
+		self.assertFalse(doc.get("print_heading"))
+		self.assertNotIn("Brouillon", frappe.get_print("Sales Invoice", doc.name, doc=doc, no_letterhead=1))
+
+	def test_off_prints_drafts_as_erpnext_does(self):
+		self.settings.legal_invoice_numbering = 0
+		draft = invoice()
+		draft.run_method("before_print", frappe._dict())
+		self.assertFalse(draft.get("print_heading"))
+
 	# Legacy invoices
 
 	def test_opening_invoice_keeps_its_legacy_number_and_can_be_cancelled(self):

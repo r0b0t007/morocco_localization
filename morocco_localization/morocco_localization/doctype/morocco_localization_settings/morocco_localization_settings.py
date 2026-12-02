@@ -26,6 +26,11 @@ class MoroccoLocalizationSettings(Document):
 			self.validate_invoice_series()
 			self.refuse_recurring_submit()
 
+	def on_update(self):
+		# Drafts print with the DRAFT line in every format, builder formats included.
+		if cint(self.legal_invoice_numbering):
+			frappe.db.set_single_value("Print Settings", "add_draft_heading", 1)
+
 	def previous(self):
 		return self.get_doc_before_save() or (
 			frappe._dict(self.flags.previous) if self.flags.previous else None
