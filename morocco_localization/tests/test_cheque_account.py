@@ -95,19 +95,114 @@ class TestChequeAccount(IntegrationTestCase):
 		self.assertFalse(self.cheque_account(company))
 		self.assertFalse(frappe.db.get_default(DONE_KEY.format(company=company)))
 
-	def test_number_used_and_taken_number_skipped(self):
+	def test_number_used_then_found_again_by_number(self):
 		self.set_settings(cheque_account_number="5111")
 		company = self.make_company("_Test Cheque Numero SARL")
-		self.assertEqual(
-			frappe.db.get_value("Account", self.cheque_account(company), "account_number"), "5111"
-		)
+		account = self.cheque_account(company)
+		self.assertEqual(frappe.db.get_value("Account", account, "account_number"), "5111")
 
-		# Run again for the same company under another name: 5111 is taken, so no number.
+		# Run again under another name: the account with the number is found, no second one.
 		frappe.db.set_default(DONE_KEY.format(company=company), "")
 		self.set_settings(cheque_account_name="_Test Chèques bis")
-		second = setup_company(company)
-		self.assertTrue(second)
-		self.assertIsNone(frappe.db.get_value("Account", second, "account_number"))
+		self.assertEqual(setup_company(company), account)
+		self.assertFalse(
+			frappe.db.exists("Account", {"company": company, "account_name": "_Test Chèques bis"})
+		)
+
+	def test_number_taken_by_a_group_is_not_reused(self):
+		self.set_settings(cheque_account_enabled=0)
+		company = self.make_company("_Test Cheque Pris SARL")
+		bank_group = cheque_account.cheque_account_parent(company)
+		frappe.db.set_value("Account", bank_group, "account_number", "5141")
+		self.set_settings(cheque_account_enabled=1, cheque_account_number="5141")
+		account = setup_company(company)
+		self.assertTrue(account)
+		self.assertIsNone(frappe.db.get_value("Account", account, "account_number"))
+
+	def test_failure_is_rolled_back_with_the_company_kept(self):
+		# The account is inserted, then the mode of payment cannot be loaded: nothing is kept.
+		with patch.object(cheque_account, "cheque_mode_of_payment", return_value="_Test Mode Absent"):
+			company = self.make_company("_Test Cheque Moitie SARL")
+		self.assertTrue(frappe.db.exists("Company", company))
+		self.assertFalse(self.cheque_account(company))
+		self.assertFalse(frappe.db.get_default(DONE_KEY.format(company=company)))
+
+	def test_existing_numbered_account_is_used(self):
+		company = self.make_company("_Test Cheque Plan SARL")
+		abbr = frappe.db.get_value("Company", company, "abbr")
+		bank_group = cheque_account.cheque_account_parent(company)
+		root = frappe.db.get_value("Account", bank_group, "parent_account")
+		group = (
+			frappe.get_doc(
+				{
+					"doctype": "Account",
+					"account_name": "_Test Valeurs",
+					"account_number": "511",
+					"is_group": 1,
+					"parent_account": root,
+					"company": company,
+				}
+			)
+			.insert()
+			.name
+		)
+		existing = (
+			frappe.get_doc(
+				{
+					"doctype": "Account",
+					"account_name": "_Test Portefeuille",
+					"account_number": "51111",
+					"account_type": "Bank",
+					"parent_account": group,
+					"company": company,
+				}
+			)
+			.insert()
+			.name
+		)
+		self.set_settings(cheque_account_number="51111", cheque_account_name="_Test Autre nom")
+		frappe.db.set_default(DONE_KEY.format(company=company), "")
+		self.assertEqual(setup_company(company), existing)
+		self.assertFalse(frappe.db.exists("Account", {"company": company, "account_name": "_Test Autre nom"}))
+		self.assertTrue(abbr)
+
+	def test_new_numbered_account_goes_in_the_numbered_group(self):
+		self.set_settings(cheque_account_enabled=0)
+		company = self.make_company("_Test Cheque Groupe SARL")
+		bank_group = cheque_account.cheque_account_parent(company)
+		root = frappe.db.get_value("Account", bank_group, "parent_account")
+		group = (
+			frappe.get_doc(
+				{
+					"doctype": "Account",
+					"account_name": "_Test Valeurs",
+					"account_number": "511",
+					"is_group": 1,
+					"parent_account": root,
+					"company": company,
+				}
+			)
+			.insert()
+			.name
+		)
+		self.set_settings(cheque_account_enabled=1, cheque_account_number="51111")
+		account = setup_company(company)
+		self.assertEqual(frappe.db.get_value("Account", account, "parent_account"), group)
+		self.assertEqual(frappe.db.get_value("Account", account, "account_number"), "51111")
+
+	def test_mode_already_pointing_elsewhere_is_left_and_logged(self):
+		self.set_settings(cheque_account_enabled=0)
+		company = self.make_company("_Test Cheque Deja SARL")
+		cash = frappe.db.get_value("Company", company, "default_cash_account")
+		mode = frappe.get_doc("Mode of Payment", TEST_MODE)
+		mode.append("accounts", {"company": company, "default_account": cash})
+		mode.save()
+		self.set_settings(cheque_account_enabled=1)
+		before = frappe.db.count("Error Log")
+		account = setup_company(company)
+		self.assertTrue(account)
+		self.assertEqual(self.mode_rows(company), [cash])
+		self.assertEqual(frappe.db.count("Error Log"), before + 1)
 
 	def test_received_cheques_get_their_own_mode(self):
 		self.set_settings(cheque_mode_of_payment="")

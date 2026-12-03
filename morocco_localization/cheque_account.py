@@ -7,7 +7,14 @@ of payment has no account, so a cheque payment falls back to the cash account.
 When turned on in Morocco Localization Settings, each company gets one account for these cheques,
 set as its default account on a mode of payment for cheques RECEIVED ("Chèque client" unless the
 settings name another). ERPNext's own "Cheque" mode is left alone: it also serves the cheques the
-company writes, which leave from the bank, so it cannot point at cheques to cash. It is done once per company and then left
+company writes, which leave from the bank, so it cannot point at cheques to cash.
+
+The account is, in this order: the company's account with the number in the settings (51111
+"Chèques en portefeuille" in the CGNC chart), else its account with the name in the settings, else
+a new one. A new account goes in the group whose number starts the settings' number (511 for
+51111), else in the group of the bank accounts, else next to the cash account.
+
+It is done once per company and then left
 to the accountant: renaming, moving or removing the account, or changing the mode of payment, is
 never undone here. A company created later gets its account when ERPNext has made its chart.
 """
@@ -19,6 +26,8 @@ from frappe.utils import cint
 SETTINGS = "Morocco Localization Settings"
 RECEIVED_CHEQUE_MODE = "Chèque client"
 DONE_KEY = "morocco_localization_cheque_account::{company}"
+# A stored name, not a label: never translated, so the account is found again whoever saves.
+DEFAULT_ACCOUNT_NAME = "Chèques à encaisser"
 
 
 def settings():
@@ -55,9 +64,12 @@ def company_saved(doc, method=None) -> None:
 	A failure is logged and never stops the company from being saved (the setup wizard saves it)."""
 	if not is_enabled():
 		return
+	savepoint = "morocco_cheque_account"
+	frappe.db.savepoint(savepoint)
 	try:
 		setup_company(doc.name)
 	except Exception:
+		frappe.db.rollback(save_point=savepoint)
 		frappe.log_error(title=_("Compte des chèques à encaisser non créé pour {0}").format(doc.name))
 
 
@@ -73,10 +85,17 @@ def setup_company(company: str) -> str | None:
 	mode = cheque_mode_of_payment()
 
 	conf = settings()
-	name = (conf.get("cheque_account_name") or "").strip() or _("Chèques à encaisser")
-	account = frappe.db.get_value("Account", {"company": company, "account_name": name, "is_group": 0})
+	name = (conf.get("cheque_account_name") or "").strip() or DEFAULT_ACCOUNT_NAME
+	number = (conf.get("cheque_account_number") or "").strip() or None
+	account = None
+	if number:
+		account = frappe.db.get_value(
+			"Account", {"company": company, "account_number": number, "is_group": 0}
+		)
 	if not account:
-		number = (conf.get("cheque_account_number") or "").strip() or None
+		account = frappe.db.get_value("Account", {"company": company, "account_name": name, "is_group": 0})
+	if not account:
+		parent = numbered_parent(company, number) or parent
 		if number and frappe.db.exists("Account", {"company": company, "account_number": number}):
 			number = None
 		cash = frappe.db.get_value("Company", company, "default_cash_account")
@@ -97,12 +116,35 @@ def setup_company(company: str) -> str | None:
 		account = account_doc.insert(ignore_permissions=True).name
 
 	mode_doc = frappe.get_doc("Mode of Payment", mode)
-	if not any(row.company == company for row in mode_doc.accounts):
+	current = next((row.default_account for row in mode_doc.accounts if row.company == company), None)
+	if current is None:
 		mode_doc.append("accounts", {"company": company, "default_account": account})
 		mode_doc.save(ignore_permissions=True)
+	elif current != account:
+		# Someone already chose an account for this company: left as it is, but said.
+		frappe.log_error(
+			title=_("Mode de paiement {0} : compte déjà choisi pour {1}").format(mode, company),
+			message=_(
+				"Le mode de paiement pointe vers {0}, pas vers le compte des chèques à encaisser {1}. "
+				"Rien n'a été changé ; corrigez le mode de paiement si nécessaire."
+			).format(current, account),
+		)
 
 	frappe.db.set_default(key, account)
 	return account
+
+
+def numbered_parent(company: str, number: str | None) -> str | None:
+	"""The group whose number is the longest start of `number` (511 for 51111), if any."""
+	if not number:
+		return None
+	groups = frappe.get_all(
+		"Account",
+		filters={"company": company, "is_group": 1, "account_number": ["is", "set"], "disabled": 0},
+		fields=["name", "account_number"],
+	)
+	matches = [g for g in groups if number.startswith(g.account_number) and g.account_number != number]
+	return max(matches, key=lambda g: len(g.account_number)).name if matches else None
 
 
 def cheque_account_parent(company: str) -> str | None:

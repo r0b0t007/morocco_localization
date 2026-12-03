@@ -63,7 +63,7 @@
    "fieldname": "cheque_account_enabled",
    "fieldtype": "Check",
    "label": "Créer le compte des chèques à encaisser",
-   "description": "Un chèque client reste sur ce compte jusqu'à son encaissement par la banque, au lieu d'aller en caisse. Une fois par société, au groupe des comptes bancaires, avec un mode de paiement pour les chèques reçus : ensuite le compte et le mode de paiement sont laissés au comptable."
+   "description": "Un chèque client reste sur ce compte jusqu'à son encaissement par la banque, au lieu d'aller en caisse. Une fois par société, avec un mode de paiement pour les chèques reçus ; ensuite le compte et le mode de paiement sont laissés au comptable, qui peut les déplacer ou les changer."
   },
   {
    "default": "Chèques à encaisser",
@@ -77,7 +77,7 @@
    "fieldname": "cheque_account_number",
    "fieldtype": "Data",
    "label": "Numéro du compte",
-   "description": "5111 dans le plan comptable CGNC. Vide : sans numéro. Ignoré si le numéro est déjà pris."
+   "description": "Plan CGNC : 51111 (Chèques en portefeuille). Si la société a déjà un compte avec ce numéro, c'est lui qui est utilisé ; sinon le compte est créé dans le groupe dont le numéro commence le sien (511). Vide : sans numéro."
   },
   {
    "depends_on": "cheque_account_enabled",
@@ -90,7 +90,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 13:00:00",
+ "modified": "2026-12-03 16:00:00",
  "modified_by": "Administrator",
  "module": "Morocco Localization",
  "name": "Morocco Localization Settings",
