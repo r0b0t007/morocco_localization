@@ -56,7 +56,8 @@ def cheque_mode_of_payment() -> str:
 
 
 def setup_all_companies() -> None:
-	"""After migrate and when the settings are saved: every company not done yet."""
+	"""After migrate and when the settings are saved: every company not done yet. Unlike a Company
+	save, a failure here is raised: it stops the migrate (or the settings save) so it is seen."""
 	if not is_enabled():
 		return
 	for company in frappe.get_all("Company", pluck="name"):
