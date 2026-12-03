@@ -35,7 +35,7 @@ class TestChequeAccount(IntegrationTestCase):
 			frappe.db.set_single_value(SETTINGS, field, value)
 		frappe.clear_document_cache(SETTINGS, SETTINGS)
 
-	def make_company(self, name: str) -> str:
+	def make_company(self, name: str, bank: bool = True) -> str:
 		abbr = "".join(word[0] for word in name.split()).upper()[:5]
 		frappe.get_doc(
 			{
@@ -47,7 +47,32 @@ class TestChequeAccount(IntegrationTestCase):
 				"chart_of_accounts": "Standard",
 			}
 		).insert(ignore_permissions=True)
+		if bank:
+			self.add_bank_account(name)
 		return name
+
+	def add_bank_account(self, company: str) -> str:
+		"""The company's own bank account, set as its default; saving the company runs the setup."""
+		group = frappe.db.get_value(
+			"Account", {"company": company, "is_group": 1, "account_type": "Bank"}, "name"
+		)
+		account = (
+			frappe.get_doc(
+				{
+					"doctype": "Account",
+					"account_name": "_Test Banque",
+					"account_type": "Bank",
+					"parent_account": group,
+					"company": company,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+		doc = frappe.get_doc("Company", company)
+		doc.default_bank_account = account
+		doc.save(ignore_permissions=True)
+		return account
 
 	def cheque_account(self, company):
 		return frappe.db.get_value(
@@ -74,6 +99,14 @@ class TestChequeAccount(IntegrationTestCase):
 		self.assertEqual(row.account_category, frappe.db.get_value("Account", cash, "account_category"))
 		self.assertIsNone(row.account_number)
 		self.assertEqual(self.mode_rows(company), [account])
+
+	def test_waits_for_the_company_bank_account(self):
+		# Alone, the cheques account would be ERPNext's pick for every bank payment of the company.
+		company = self.make_company("_Test Cheque Sans Banque SARL", bank=False)
+		self.assertFalse(self.cheque_account(company))
+		self.assertFalse(frappe.db.get_default(DONE_KEY.format(company=company)))
+		self.add_bank_account(company)
+		self.assertTrue(self.cheque_account(company))
 
 	def test_done_once_and_then_left_to_the_accountant(self):
 		company = self.make_company("_Test Cheque Une Fois SARL")

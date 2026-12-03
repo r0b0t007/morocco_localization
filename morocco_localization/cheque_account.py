@@ -14,6 +14,10 @@ The account is, in this order: the company's account with the number in the sett
 a new one. A new account goes in the group whose number starts the settings' number (511 for
 51111), else in the group of the bank accounts, else next to the cash account.
 
+It waits until the company has a bank account of its own (a default bank account, or another Bank
+account): ERPNext takes a company's only Bank account as its bank for every payment, so a cheques
+account alone would receive supplier and staff payments. Saving the company runs it again.
+
 It is done once per company and then left
 to the accountant: renaming, moving or removing the account, or changing the mode of payment, is
 never undone here. A company created later gets its account when ERPNext has made its chart.
@@ -75,12 +79,12 @@ def company_saved(doc, method=None) -> None:
 
 def setup_company(company: str) -> str | None:
 	"""Create the company's cheque account and set it on the cheque mode of payment, once.
-	Returns the account, or None when there is nothing to do yet (no chart)."""
+	Returns the account, or None when there is nothing to do yet (no chart, or no bank account)."""
 	key = DONE_KEY.format(company=company)
 	if frappe.db.get_default(key):
 		return None
 	parent = cheque_account_parent(company)
-	if not parent:
+	if not parent or not has_own_bank_account(company):
 		return None
 	mode = cheque_mode_of_payment()
 
@@ -132,6 +136,21 @@ def setup_company(company: str) -> str | None:
 
 	frappe.db.set_default(key, account)
 	return account
+
+
+def has_own_bank_account(company: str) -> bool:
+	"""A default bank account, or a Bank account other than the cheques one."""
+	if frappe.db.get_value("Company", company, "default_bank_account"):
+		return True
+	conf = settings()
+	name = (conf.get("cheque_account_name") or "").strip() or DEFAULT_ACCOUNT_NAME
+	number = (conf.get("cheque_account_number") or "").strip()
+	banks = frappe.get_all(
+		"Account",
+		filters={"company": company, "account_type": "Bank", "is_group": 0, "disabled": 0},
+		fields=["account_name", "account_number"],
+	)
+	return any(b.account_name != name and not (number and b.account_number == number) for b in banks)
 
 
 def numbered_parent(company: str, number: str | None) -> str | None:
