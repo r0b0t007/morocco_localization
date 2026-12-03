@@ -242,8 +242,13 @@ class TestChequeAccount(IntegrationTestCase):
 
 	def test_received_cheques_get_their_own_mode(self):
 		self.set_settings(cheque_mode_of_payment="")
+		frappe.delete_doc_if_exists("Mode of Payment", cheque_account.RECEIVED_CHEQUE_MODE, force=True)
 		self.assertEqual(cheque_account.cheque_mode_of_payment(), cheque_account.RECEIVED_CHEQUE_MODE)
 		self.assertTrue(frappe.db.exists("Mode of Payment", cheque_account.RECEIVED_CHEQUE_MODE))
+		# A disabled mode of payment is refused on every payment.
+		self.assertEqual(
+			frappe.db.get_value("Mode of Payment", cheque_account.RECEIVED_CHEQUE_MODE, "enabled"), 1
+		)
 		company = self.make_company("_Test Cheque Recu SARL")
 		account = self.cheque_account(company)
 		mode = frappe.get_doc("Mode of Payment", cheque_account.RECEIVED_CHEQUE_MODE)
