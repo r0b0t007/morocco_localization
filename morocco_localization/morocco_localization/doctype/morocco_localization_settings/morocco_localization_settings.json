@@ -8,7 +8,12 @@
   "legal_invoice_numbering",
   "invoice_series",
   "credit_note_series",
-  "numbering_start_date"
+  "numbering_start_date",
+  "cheque_section",
+  "cheque_account_enabled",
+  "cheque_account_name",
+  "cheque_account_number",
+  "cheque_mode_of_payment"
  ],
  "fields": [
   {
@@ -47,11 +52,45 @@
    "fieldname": "numbering_start_date",
    "fieldtype": "Date",
    "label": "Début de la numérotation"
+  },
+  {
+   "fieldname": "cheque_section",
+   "fieldtype": "Section Break",
+   "label": "Chèques reçus"
+  },
+  {
+   "default": "0",
+   "fieldname": "cheque_account_enabled",
+   "fieldtype": "Check",
+   "label": "Créer le compte des chèques à encaisser",
+   "description": "Un chèque client reste sur ce compte jusqu'à son encaissement par la banque, au lieu d'aller en caisse. Une fois par société, avec un mode de paiement pour les chèques reçus ; ensuite le compte et le mode de paiement sont laissés au comptable, qui peut les déplacer ou les changer."
+  },
+  {
+   "default": "Chèques à encaisser",
+   "depends_on": "cheque_account_enabled",
+   "fieldname": "cheque_account_name",
+   "fieldtype": "Data",
+   "label": "Nom du compte"
+  },
+  {
+   "depends_on": "cheque_account_enabled",
+   "fieldname": "cheque_account_number",
+   "fieldtype": "Data",
+   "label": "Numéro du compte",
+   "description": "Plan CGNC : 51111 (Chèques en portefeuille). Si la société a déjà un compte avec ce numéro, c'est lui qui est utilisé ; sinon le compte est créé dans le groupe dont le numéro commence le sien (511). Vide : sans numéro."
+  },
+  {
+   "depends_on": "cheque_account_enabled",
+   "fieldname": "cheque_mode_of_payment",
+   "fieldtype": "Link",
+   "options": "Mode of Payment",
+   "label": "Mode de paiement des chèques reçus",
+   "description": "Vide : « Chèque client », créé au besoin. Ne choisissez pas le mode « Chèque » d'ERPNext : il sert aussi aux chèques émis, qui sortent de la banque."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 19:00:00",
+ "modified": "2026-12-03 16:00:00",
  "modified_by": "Administrator",
  "module": "Morocco Localization",
  "name": "Morocco Localization Settings",
