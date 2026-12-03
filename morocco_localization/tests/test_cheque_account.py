@@ -14,6 +14,9 @@ TEST_MODE = "_Test Chèque ML"
 class TestChequeAccount(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
+		# A new company makes its warehouses; ERPNext's setup wizard creates this type, a CI site has none.
+		if not frappe.db.exists("Warehouse Type", "Transit"):
+			frappe.get_doc({"doctype": "Warehouse Type", "name": "Transit"}).insert(ignore_permissions=True)
 		if not frappe.db.exists("Mode of Payment", TEST_MODE):
 			frappe.get_doc(
 				{"doctype": "Mode of Payment", "mode_of_payment": TEST_MODE, "type": "Bank"}
