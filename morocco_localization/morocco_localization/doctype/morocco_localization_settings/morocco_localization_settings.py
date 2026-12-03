@@ -31,6 +31,11 @@ class MoroccoLocalizationSettings(Document):
 		# Drafts print with the DRAFT line, the only draft mark of the format builder's layouts.
 		if cint(self.legal_invoice_numbering):
 			ensure_draft_heading()
+		if cint(self.cheque_account_enabled):
+			from morocco_localization.cheque_account import setup_all_companies
+
+			frappe.clear_document_cache(self.doctype, self.name)
+			setup_all_companies()
 
 	def previous(self):
 		return self.get_doc_before_save() or (

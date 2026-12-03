@@ -98,6 +98,9 @@ required_apps = ["erpnext"]
 # before_install = "morocco_localization.install.before_install"
 # after_install = "morocco_localization.install.after_install"
 
+# Cheque account for companies created before the setting or by a fixture (CHW-110).
+after_migrate = "morocco_localization.cheque_account.setup_all_companies"
+
 # Uninstallation
 # ------------
 
@@ -178,6 +181,10 @@ doc_events = {
 	},
 	"Print Settings": {
 		"validate": "morocco_localization.invoice_numbering.keep_draft_heading",
+	},
+	# A new company gets its account for cheques to cash, when turned on (CHW-110).
+	"Company": {
+		"on_update": "morocco_localization.cheque_account.company_saved",
 	},
 	# Frappe HRMS, when installed (CHW-379). This app does not require HRMS.
 	"Expense Claim": {
