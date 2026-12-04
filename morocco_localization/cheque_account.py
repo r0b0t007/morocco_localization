@@ -50,7 +50,13 @@ def cheque_mode_of_payment() -> str:
 		return chosen
 	if not frappe.db.exists("Mode of Payment", RECEIVED_CHEQUE_MODE):
 		frappe.get_doc(
-			{"doctype": "Mode of Payment", "mode_of_payment": RECEIVED_CHEQUE_MODE, "type": "Bank"}
+			# enabled is explicit: a document built from a dict does not get the field defaults.
+			{
+				"doctype": "Mode of Payment",
+				"mode_of_payment": RECEIVED_CHEQUE_MODE,
+				"type": "Bank",
+				"enabled": 1,
+			}
 		).insert(ignore_permissions=True)
 	return RECEIVED_CHEQUE_MODE
 
