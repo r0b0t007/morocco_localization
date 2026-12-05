@@ -1,0 +1,138 @@
+"""Moroccan legal identifiers: ICE, IF, RC, TP, CNSS (CHW-103, printed by CHW-104).
+
+Custom Fields (fixtures of this app): on Company, the seller's identifiers and its legal form and
+capital, printed at the foot of every invoice page (art. 145 CGI); on Customer and Supplier, ICE
+and IF (and RC for customers); on Sales Invoice, the customer's ICE, IF and RC copied when the
+invoice is saved, so that a later change of the customer does not change an issued invoice. The
+seller's identifiers are read from the Company when printing: a change there (a new capital)
+shows on reprints of older invoices.
+
+The ICE (Identifiant Commun de l'Entreprise) has 15 digits. Spaces typed in it are removed; any
+other form is refused. The other identifiers vary in length and are kept as typed.
+"""
+
+import re
+
+import frappe
+from frappe import _
+from frappe.utils import cint, escape_html
+
+ICE_DIGITS = 15
+
+
+def clean_ice(value: str | None) -> str:
+	return re.sub(r"[\s.\-]", "", value or "")
+
+
+def validate_ice(doc, method=None) -> None:
+	"""Company, Customer, Supplier: a filled ICE has exactly 15 digits."""
+	if not doc.meta.has_field("ice") or not doc.get("ice"):
+		return
+	ice = clean_ice(doc.ice)
+	if not re.fullmatch(rf"[0-9]{{{ICE_DIGITS}}}", ice):
+		frappe.throw(
+			_("L'ICE doit compter exactement {0} chiffres ({1} saisi).").format(
+				ICE_DIGITS, escape_html(doc.ice)
+			),
+			title=_("ICE invalide"),
+		)
+	doc.ice = ice
+
+
+# Customer field -> Sales Invoice field.
+CUSTOMER_IDENTIFIERS = {
+	"ice": "ice_client",
+	"identifiant_fiscal": "identifiant_fiscal_client",
+	"registre_commerce": "registre_commerce_client",
+}
+
+
+def copy_customer_identifiers(doc, method=None) -> None:
+	"""Sales Invoice: copy the customer's identifiers on each save and on submit (not after)."""
+	fields = {source: target for source, target in CUSTOMER_IDENTIFIERS.items() if doc.meta.has_field(target)}
+	if not fields:
+		return
+	values = (
+		frappe.db.get_value("Customer", doc.customer, list(fields), as_dict=True) if doc.customer else None
+	) or {}
+	for source, target in fields.items():
+		doc.set(target, values.get(source))
+
+
+def fill_invoice_identifiers() -> None:
+	"""after_migrate: invoices saved before the copy (or before the fields existed) take their
+	customer's current identifiers, once. Only empty fields are filled."""
+	meta = frappe.get_meta("Sales Invoice")
+	for source, target in CUSTOMER_IDENTIFIERS.items():
+		if not meta.has_field(target) or not frappe.get_meta("Customer").has_field(source):
+			continue
+		invoice = frappe.qb.DocType("Sales Invoice")
+		customer = frappe.qb.DocType("Customer")
+		(
+			frappe.qb.update(invoice)
+			.join(customer)
+			.on(customer.name == invoice.customer)
+			.set(invoice[target], customer[source])
+			.where((invoice[target].isnull()) | (invoice[target] == ""))
+			.where(customer[source].isnotnull() & (customer[source] != ""))
+			.run()
+		)
+
+
+# Identifiers art. 145 CGI requires on the seller's invoices, in the order they print.
+SELLER_REQUIRED = (
+	("registre_commerce", "RC"),
+	("identifiant_fiscal", "IF"),
+	("taxe_professionnelle", "TP"),
+	("ice", "ICE"),
+)
+
+
+def warn_missing(doc, method=None) -> None:
+	"""Sales Invoice, on submit: say which legal identifiers the printed invoice will lack.
+
+	A warning, not a refusal: whether a missing identifier blocks the invoice is the tenant's
+	accountant's call. Individuals have no ICE; only customers of type Company are checked."""
+	if not frappe.get_meta("Company").has_field("ice"):
+		return
+	company = frappe.get_cached_doc("Company", doc.company)
+	missing = [label for field, label in SELLER_REQUIRED if not (company.get(field) or "").strip()]
+	messages = []
+	if missing:
+		messages.append(
+			_("La société {0} n'a pas de {1} : la facture imprimée ne les porte pas.").format(
+				escape_html(doc.company), ", ".join(missing)
+			)
+		)
+	if (
+		not doc.get("ice_client")
+		and frappe.db.get_value("Customer", doc.customer, "customer_type") == "Company"
+	):
+		messages.append(
+			_("Le client {0} est une société sans ICE : renseignez-le sur sa fiche.").format(
+				escape_html(doc.customer_name or doc.customer)
+			)
+		)
+	from morocco_localization.invoice_print import default_payment_mode, mentions
+
+	has_mode = any(row.mode_of_payment for row in doc.get("payment_schedule") or []) or any(
+		row.mode_of_payment for row in doc.get("payments") or []
+	)
+	if not has_mode and not default_payment_mode() and not cint(doc.get("is_return")):
+		messages.append(
+			_(
+				"Aucun mode de règlement : indiquez-le dans l'échéancier, ou un mode par défaut dans "
+				"Morocco Localization Settings."
+			)
+		)
+	if not mentions():
+		messages.append(
+			_(
+				"Aucune mention de pénalités de retard (loi 69-21) : ajoutez-la dans Morocco "
+				"Localization Settings, « Mentions en bas de facture »."
+			)
+		)
+	if messages:
+		frappe.msgprint(
+			"<br>".join(messages), title=_("Mentions légales manquantes"), indicator="orange", alert=False
+		)

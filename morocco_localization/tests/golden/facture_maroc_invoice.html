@@ -1,0 +1,211 @@
+<style>
+.ml-facture {
+--accent: #1f2937;
+--accent-text: #ffffff;
+--ink: #1f2328;
+--ink-soft: #5b6470;
+--rule: color-mix(in srgb, var(--ink) 16%, transparent);
+--tint: color-mix(in srgb, var(--accent) 7%, #ffffff);
+font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+color: var(--ink);
+font-size: 9pt;
+line-height: 1.4;
+}
+.ml-facture * { box-sizing: border-box; }
+.ml-facture p { margin: 0; }
+.ml-facture .ml-muted { color: var(--ink-soft); }
+.ml-facture .ml-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ml-facture .ml-label {
+font-size: 7pt; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft);
+}
+.ml-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; }
+.ml-seller { max-width: 95mm; }
+.ml-logo { max-height: 20mm; max-width: 60mm; margin-bottom: 3mm; display: block; }
+.ml-seller-name { font-size: 12pt; font-weight: 700; }
+.ml-seller .ml-address { margin-top: 1mm; }
+.ml-title { text-align: right; }
+.ml-title h1 {
+margin: 0; font-size: 20pt; line-height: 1.1; font-weight: 700; letter-spacing: 0.02em;
+text-transform: uppercase; color: var(--accent);
+}
+.ml-title .ml-number { font-size: 11pt; font-weight: 600; margin-top: 1mm; }
+.ml-title .ml-note { color: #b42318; font-weight: 600; margin-top: 1mm; }
+.ml-band { height: 1.2mm; background: var(--accent); margin: 5mm 0 4mm; border-radius: 1mm; }
+.ml-parties { display: flex; justify-content: space-between; gap: 8mm; align-items: stretch; }
+.ml-refs { border-collapse: collapse; align-self: flex-start; }
+.ml-refs td { padding: 0.6mm 4mm 0.6mm 0; vertical-align: top; }
+.ml-client {
+width: 88mm; border: 0.3mm solid var(--rule); border-left: 1.2mm solid var(--accent);
+border-radius: 1.5mm; padding: 3mm 4mm;
+}
+.ml-client-name { font-size: 10.5pt; font-weight: 700; margin: 0.8mm 0; }
+.ml-ids { margin-top: 1.5mm; }
+.ml-ids span { margin-right: 3mm; white-space: nowrap; }
+.ml-lines { width: 100%; border-collapse: collapse; margin-top: 6mm; }
+.ml-lines thead { display: table-header-group; }
+.ml-lines th {
+background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 7.5pt;
+letter-spacing: 0.04em; text-transform: uppercase; padding: 1.8mm 2mm; text-align: left;
+}
+.ml-lines th.ml-num { text-align: right; }
+.ml-lines td { padding: 1.8mm 2mm; border-bottom: 0.3mm solid var(--rule); vertical-align: top; }
+.ml-lines tr { page-break-inside: avoid; break-inside: avoid; }
+.ml-lines .ml-code { color: var(--ink-soft); font-size: 8pt; white-space: nowrap; }
+.ml-lines .ml-designation { width: 42%; }
+.ml-lines .ml-uom { white-space: nowrap; }
+.ml-lines .ml-desc { color: var(--ink-soft); font-size: 8pt; margin-top: 0.5mm; }
+.ml-lines .ml-desc p { margin: 0; }
+.ml-bottom {
+display: flex; justify-content: space-between; gap: 8mm; margin-top: 5mm;
+page-break-inside: avoid; break-inside: avoid;
+}
+.ml-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4mm; }
+.ml-small-table { width: 100%; border-collapse: collapse; }
+.ml-small-table th {
+font-size: 7pt; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft);
+font-weight: 600; text-align: left; border-bottom: 0.3mm solid var(--rule); padding: 1mm 1.5mm;
+}
+.ml-small-table th.ml-num { text-align: right; }
+.ml-small-table td { padding: 1mm 1.5mm; border-bottom: 0.2mm solid var(--rule); }
+.ml-totals { width: 78mm; border-collapse: collapse; align-self: flex-start; }
+.ml-totals td { padding: 1.3mm 2mm; }
+.ml-totals tr + tr td { border-top: 0.2mm solid var(--rule); }
+.ml-totals .ml-strong td {
+background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 10.5pt;
+}
+.ml-words {
+margin-top: 5mm; padding: 3mm 4mm; background: var(--tint); border-radius: 1.5mm;
+page-break-inside: avoid; break-inside: avoid;
+}
+.ml-words strong { font-weight: 700; }
+.ml-words .ml-amount::first-letter { text-transform: uppercase; }
+.ml-currency { margin-top: 3mm; font-size: 8pt; color: var(--ink-soft); text-align: right; }
+.ml-mentions { margin-top: 4mm; font-size: 7.5pt; color: var(--ink-soft); white-space: pre-line; }
+.ml-watermark {
+position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-30deg);
+font-size: 72pt; font-weight: 800; letter-spacing: 0.1em; color: rgba(180, 35, 24, 0.10);
+pointer-events: none; z-index: 0;
+}
+.ml-footer {
+font-size: 6.8pt; line-height: 1.35; color: var(--ink-soft); text-align: center;
+border-top: 0.3mm solid var(--rule); padding: 1.5mm 12mm 0; width: 100%;
+}
+.ml-footer strong { color: var(--ink); }
+.ml-footer .ml-sep { margin: 0 1.2mm; }
+.ml-footer .ml-id { white-space: nowrap; }
+.ml-footer .ml-page { margin-top: 0.8mm; }
+</style>
+<div class="ml-facture"><div class="ml-head">
+<div class="ml-seller">
+<p class="ml-seller-name">_Test LN Company SARL</p><div class="ml-address ml-muted">1, rue de l'Exemple<br>Ville</div>
+</div>
+<div class="ml-title">
+<h1>Facture</h1>
+<p class="ml-number">N° FA-2021-00001</p>
+</div>
+</div>
+<div class="ml-band"></div>
+<div class="ml-parties">
+<table class="ml-refs">
+<tr><td class="ml-label">Date</td><td>10/03/2021</td></tr>
+<tr><td class="ml-label">Échéance</td><td>10/03/2021</td></tr>
+<tr><td class="ml-label">Votre commande</td><td>CMD-0042</td></tr>
+</table>
+<div class="ml-client">
+<p class="ml-label">Client</p>
+<p class="ml-client-name">_Test LN Customer</p>
+<p class="ml-ids"><span><span class="ml-muted">ICE</span> 000000000000002</span></p>
+</div>
+</div>
+<table class="ml-lines">
+<thead>
+<tr>
+<th>Réf.</th>
+<th class="ml-designation">Désignation</th>
+<th class="ml-num">Qté</th>
+<th>Unité</th>
+<th class="ml-num">P.U. HT</th><th class="ml-num">Remise</th><th class="ml-num">TVA</th>
+<th class="ml-num">Montant HT (MAD)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="ml-code">_Test LN Service</td>
+<td class="ml-designation">
+Moule à manqué 24 cm
+</td>
+<td class="ml-num">3</td>
+<td class="ml-uom">_Test LN Unit</td>
+<td class="ml-num">125.00</td><td class="ml-num">20 %</td><td class="ml-num">20 %</td>
+<td class="ml-num">300.00</td>
+</tr>
+<tr>
+<td class="ml-code">_Test LN Service</td>
+<td class="ml-designation">
+Farine T55, sac de 25 kg
+</td>
+<td class="ml-num">2</td>
+<td class="ml-uom">_Test LN Unit</td>
+<td class="ml-num">250.50</td><td class="ml-num"></td><td class="ml-num">10 %</td>
+<td class="ml-num">501.00</td>
+</tr>
+</tbody>
+</table>
+<div class="ml-bottom">
+<div class="ml-side">
+<table class="ml-small-table">
+<thead><tr>
+<th>Taxe</th><th class="ml-num">Taux</th>
+<th class="ml-num">Base HT</th><th class="ml-num">Montant</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>TVA</td><td class="ml-num">20 %</td>
+<td class="ml-num">300.00</td><td class="ml-num">60.00</td>
+</tr>
+<tr>
+<td>TVA</td><td class="ml-num">10 %</td>
+<td class="ml-num">501.00</td><td class="ml-num">50.10</td>
+</tr>
+</tbody>
+</table>
+<div>
+<p class="ml-label">Règlement</p>
+<p>Mode de règlement : Chèque ou virement</p>
+</div>
+</div>
+<table class="ml-totals">
+<tr>
+<td>Total HT</td><td class="ml-num">801.00 MAD</td>
+</tr>
+<tr>
+<td>Total TVA</td><td class="ml-num">110.10 MAD</td>
+</tr>
+<tr>
+<td>Total TTC</td><td class="ml-num">911.10 MAD</td>
+</tr>
+<tr>
+<td>Arrondi</td><td class="ml-num">- 0.10 MAD</td>
+</tr>
+<tr class="ml-strong">
+<td>Net à payer</td><td class="ml-num">911.00 MAD</td>
+</tr>
+</table>
+</div>
+<div class="ml-words">
+Arrêtée la présente facture à la somme de : <strong class="ml-amount">neuf cent onze dirhams</strong>.
+</div><div class="ml-mentions">Pénalités de retard : exemple.</div>
+</div>
+<div id="footer-html">
+<div class="ml-facture">
+<div class="ml-footer">
+<p>
+<strong class="ml-id">_Test LN Company SARL</strong><span class="ml-sep">·</span><span class="ml-id">Capital 100,000.00 MAD</span><span class="ml-sep">·</span>1, rue de l&#39;Exemple, Ville
+</p>
+<p><span class="ml-id">RC 00001 Exemple</span><span class="ml-sep">·</span><span class="ml-id">IF 00000001</span><span class="ml-sep">·</span><span class="ml-id">TP 00000002</span><span class="ml-sep">·</span><span class="ml-id">ICE 000000000000001</span><span class="ml-sep">·</span><span class="ml-id">CNSS 0000003</span>
+</p>
+<p>Banque Exemple RIB 000 000 0000000000000000 00</p>
+<p class="ml-page">Facture N° FA-2021-00001<span class="ml-sep">·</span>Page <span class="page"></span> / <span class="topage"></span></p>
+</div>
+</div>
+</div>

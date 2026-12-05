@@ -87,10 +87,15 @@ required_apps = ["erpnext"]
 # ----------
 
 # add methods and filters to jinja environment
-# jinja = {
-# 	"methods": "morocco_localization.utils.jinja_methods",
-# 	"filters": "morocco_localization.utils.jinja_filters"
-# }
+# ml_facture(doc): the content of the "Facture Maroc" print format (CHW-104).
+jinja = {
+	"methods": ["morocco_localization.invoice_print.ml_facture"],
+}
+
+# Legal identifiers on Company, Customer, Supplier and Sales Invoice (CHW-103).
+fixtures = [
+	{"dt": "Custom Field", "filters": [["module", "=", "Morocco Localization"]]},
+]
 
 # Installation
 # ------------
@@ -99,7 +104,11 @@ required_apps = ["erpnext"]
 # after_install = "morocco_localization.install.after_install"
 
 # Cheque account for companies created before the setting or by a fixture (CHW-110).
-after_migrate = "morocco_localization.cheque_account.setup_all_companies"
+# Customer identifiers on invoices saved before they were copied (CHW-104).
+after_migrate = [
+	"morocco_localization.cheque_account.setup_all_companies",
+	"morocco_localization.legal_identifiers.fill_invoice_identifiers",
+]
 
 # Uninstallation
 # ------------
@@ -171,8 +180,13 @@ doc_events = {
 	# Legal invoice number given at validation, when turned on in Morocco Localization Settings
 	# (CHW-109).
 	"Sales Invoice": {
+		# The customer's ICE, IF and RC kept on the invoice (CHW-103).
+		"validate": "morocco_localization.legal_identifiers.copy_customer_identifiers",
 		"before_submit": "morocco_localization.invoice_numbering.before_submit",
-		"on_submit": "morocco_localization.invoice_numbering.on_submit",
+		"on_submit": [
+			"morocco_localization.invoice_numbering.on_submit",
+			"morocco_localization.legal_identifiers.warn_missing",
+		],
 		"before_cancel": "morocco_localization.invoice_numbering.before_cancel",
 		"before_print": "morocco_localization.invoice_numbering.before_print",
 	},
@@ -184,7 +198,14 @@ doc_events = {
 	},
 	# A new company gets its account for cheques to cash, when turned on (CHW-110).
 	"Company": {
+		"validate": "morocco_localization.legal_identifiers.validate_ice",
 		"on_update": "morocco_localization.cheque_account.company_saved",
+	},
+	"Customer": {
+		"validate": "morocco_localization.legal_identifiers.validate_ice",
+	},
+	"Supplier": {
+		"validate": "morocco_localization.legal_identifiers.validate_ice",
 	},
 	# Frappe HRMS, when installed (CHW-379). This app does not require HRMS.
 	"Expense Claim": {
@@ -222,9 +243,11 @@ doc_events = {
 # ------------------------------
 #
 # Specify custom mixins to extend the standard doctype controller.
-# extend_doctype_class = {
-# 	"Task": "morocco_localization.custom.task.CustomTaskMixin"
-# }
+# The amount in words in French on the documents that print one (CHW-104).
+extend_doctype_class = {
+	doctype: ["morocco_localization.amount_in_words.FrenchAmountInWords"]
+	for doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice", "Purchase Order")
+}
 
 # Overriding Methods
 # ------------------------------

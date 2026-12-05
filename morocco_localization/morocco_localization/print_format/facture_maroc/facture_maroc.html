@@ -1,0 +1,267 @@
+{#- Facture Maroc (CHW-104): invoices, credit notes and debit notes, art. 145 CGI.
+    Content comes from morocco_localization.invoice_print.ml_facture; this file is layout only.
+    Text from records is escaped (| e); addresses and item descriptions are the HTML that ERPNext
+    itself prints. The #footer-html block repeats on every page of a PDF. -#}
+{%- set f = ml_facture(doc) -%}
+{%- set b = f.brand -%}
+{%- if b.font_url %}<link rel="stylesheet" href="{{ b.font_url | e }}">{% endif %}
+<style>
+	.ml-facture {
+		--accent: {{ b.accent }};
+		--accent-text: {{ b.accent_text }};
+		--ink: {{ b.ink }};
+		--ink-soft: {{ b.ink_soft }};
+		--rule: color-mix(in srgb, var(--ink) 16%, transparent);
+		--tint: color-mix(in srgb, var(--accent) 7%, #ffffff);
+		font-family: {% if b.font %}"{{ b.font }}", {% endif %}"Inter", "Helvetica Neue", Arial, sans-serif;
+		color: var(--ink);
+		font-size: 9pt;
+		line-height: 1.4;
+	}
+	.ml-facture * { box-sizing: border-box; }
+	.ml-facture p { margin: 0; }
+	.ml-facture .ml-muted { color: var(--ink-soft); }
+	.ml-facture .ml-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.ml-facture .ml-label {
+		font-size: 7pt; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft);
+	}
+
+	.ml-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; }
+	.ml-seller { max-width: 95mm; }
+	.ml-logo { max-height: 20mm; max-width: 60mm; margin-bottom: 3mm; display: block; }
+	.ml-seller-name { font-size: 12pt; font-weight: 700; }
+	.ml-seller .ml-address { margin-top: 1mm; }
+	.ml-title { text-align: right; }
+	.ml-title h1 {
+		margin: 0; font-size: 20pt; line-height: 1.1; font-weight: 700; letter-spacing: 0.02em;
+		text-transform: uppercase; color: var(--accent);
+	}
+	.ml-title .ml-number { font-size: 11pt; font-weight: 600; margin-top: 1mm; }
+	.ml-title .ml-note { color: #b42318; font-weight: 600; margin-top: 1mm; }
+	.ml-band { height: 1.2mm; background: var(--accent); margin: 5mm 0 4mm; border-radius: 1mm; }
+
+	.ml-parties { display: flex; justify-content: space-between; gap: 8mm; align-items: stretch; }
+	.ml-refs { border-collapse: collapse; align-self: flex-start; }
+	.ml-refs td { padding: 0.6mm 4mm 0.6mm 0; vertical-align: top; }
+	.ml-client {
+		width: 88mm; border: 0.3mm solid var(--rule); border-left: 1.2mm solid var(--accent);
+		border-radius: 1.5mm; padding: 3mm 4mm;
+	}
+	.ml-client-name { font-size: 10.5pt; font-weight: 700; margin: 0.8mm 0; }
+	.ml-ids { margin-top: 1.5mm; }
+	.ml-ids span { margin-right: 3mm; white-space: nowrap; }
+
+	.ml-lines { width: 100%; border-collapse: collapse; margin-top: 6mm; }
+	.ml-lines thead { display: table-header-group; }
+	.ml-lines th {
+		background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 7.5pt;
+		letter-spacing: 0.04em; text-transform: uppercase; padding: 1.8mm 2mm; text-align: left;
+	}
+	.ml-lines th.ml-num { text-align: right; }
+	.ml-lines td { padding: 1.8mm 2mm; border-bottom: 0.3mm solid var(--rule); vertical-align: top; }
+	.ml-lines tr { page-break-inside: avoid; break-inside: avoid; }
+	.ml-lines .ml-code { color: var(--ink-soft); font-size: 8pt; white-space: nowrap; }
+	.ml-lines .ml-designation { width: 42%; }
+	.ml-lines .ml-uom { white-space: nowrap; }
+	.ml-lines .ml-desc { color: var(--ink-soft); font-size: 8pt; margin-top: 0.5mm; }
+	.ml-lines .ml-desc p { margin: 0; }
+
+	.ml-bottom {
+		display: flex; justify-content: space-between; gap: 8mm; margin-top: 5mm;
+		page-break-inside: avoid; break-inside: avoid;
+	}
+	.ml-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4mm; }
+	.ml-small-table { width: 100%; border-collapse: collapse; }
+	.ml-small-table th {
+		font-size: 7pt; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft);
+		font-weight: 600; text-align: left; border-bottom: 0.3mm solid var(--rule); padding: 1mm 1.5mm;
+	}
+	.ml-small-table th.ml-num { text-align: right; }
+	.ml-small-table td { padding: 1mm 1.5mm; border-bottom: 0.2mm solid var(--rule); }
+	.ml-totals { width: 78mm; border-collapse: collapse; align-self: flex-start; }
+	.ml-totals td { padding: 1.3mm 2mm; }
+	.ml-totals tr + tr td { border-top: 0.2mm solid var(--rule); }
+	.ml-totals .ml-strong td {
+		background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 10.5pt;
+	}
+
+	.ml-words {
+		margin-top: 5mm; padding: 3mm 4mm; background: var(--tint); border-radius: 1.5mm;
+		page-break-inside: avoid; break-inside: avoid;
+	}
+	.ml-words strong { font-weight: 700; }
+	.ml-words .ml-amount::first-letter { text-transform: uppercase; }
+	.ml-currency { margin-top: 3mm; font-size: 8pt; color: var(--ink-soft); text-align: right; }
+	.ml-mentions { margin-top: 4mm; font-size: 7.5pt; color: var(--ink-soft); white-space: pre-line; }
+
+	.ml-watermark {
+		position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-30deg);
+		font-size: 72pt; font-weight: 800; letter-spacing: 0.1em; color: rgba(180, 35, 24, 0.10);
+		pointer-events: none; z-index: 0;
+	}
+
+	.ml-footer {
+		font-size: 6.8pt; line-height: 1.35; color: var(--ink-soft); text-align: center;
+		border-top: 0.3mm solid var(--rule); padding: 1.5mm 12mm 0; width: 100%;
+	}
+	.ml-footer strong { color: var(--ink); }
+	.ml-footer .ml-sep { margin: 0 1.2mm; }
+	.ml-footer .ml-id { white-space: nowrap; }
+	.ml-footer .ml-page { margin-top: 0.8mm; }
+</style>
+
+<div class="ml-facture">
+	{%- if f.draft %}<div class="ml-watermark">{{ _("BROUILLON") }}</div>{% endif -%}
+	{%- if f.cancelled %}<div class="ml-watermark">{{ _("ANNULÉE") }}</div>{% endif -%}
+
+	<div class="ml-head">
+		<div class="ml-seller">
+			{%- if b.logo %}<img class="ml-logo" src="{{ b.logo | e }}" alt="{{ f.seller.name | e }}">{% endif %}
+			<p class="ml-seller-name">{{ f.seller.name | e }}{% if f.seller.legal_form %} {{ f.seller.legal_form | e }}{% endif %}</p>
+			{%- if f.seller.address %}<div class="ml-address ml-muted">{{ f.seller.address }}</div>{% endif %}
+			{%- if f.seller.phone or f.seller.email %}
+			<p class="ml-muted">
+				{%- if f.seller.phone %}{{ _("Tél.") }} {{ f.seller.phone | e }}{% endif -%}
+				{%- if f.seller.phone and f.seller.email %} · {% endif -%}
+				{%- if f.seller.email %}{{ f.seller.email | e }}{% endif -%}
+			</p>
+			{%- endif %}
+		</div>
+		<div class="ml-title">
+			<h1>{{ f.title.heading | e }}</h1>
+			<p class="ml-number">{{ _("N°") }} {{ f.title.number | e }}</p>
+			{%- if f.title.note %}<p class="ml-note">{{ f.title.note | e }}</p>{% endif %}
+			{%- if f.cancelled %}<p class="ml-note">{{ _("Document annulé") }}</p>{% endif %}
+		</div>
+	</div>
+
+	<div class="ml-band"></div>
+
+	<div class="ml-parties">
+		<table class="ml-refs">
+			{%- for label, value in f.references %}
+			<tr><td class="ml-label">{{ label | e }}</td><td>{{ value | e }}</td></tr>
+			{%- endfor %}
+		</table>
+		<div class="ml-client">
+			<p class="ml-label">{{ _("Client") }}</p>
+			<p class="ml-client-name">{{ f.client.name | e }}</p>
+			{%- if f.client.address %}<div>{{ f.client.address }}</div>{% endif %}
+			{%- if f.client.ids %}
+			<p class="ml-ids">
+				{%- for label, value in f.client.ids %}<span><span class="ml-muted">{{ label | e }}</span> {{ value | e }}</span>{% endfor -%}
+			</p>
+			{%- endif %}
+		</div>
+	</div>
+
+	<table class="ml-lines">
+		<thead>
+			<tr>
+				<th>{{ _("Réf.") }}</th>
+				<th class="ml-designation">{{ _("Désignation") }}</th>
+				<th class="ml-num">{{ _("Qté") }}</th>
+				<th>{{ _("Unité") }}</th>
+				<th class="ml-num">{{ _("P.U. HT") }}</th>
+				{%- if f.lines.show_discount %}<th class="ml-num">{{ _("Remise") }}</th>{% endif %}
+				{%- if f.lines.show_tva %}<th class="ml-num">{{ _("TVA") }}</th>{% endif %}
+				<th class="ml-num">{{ _("Montant HT") }} ({{ f.currency | e }})</th>
+			</tr>
+		</thead>
+		<tbody>
+			{%- for row in f.lines.rows %}
+			<tr>
+				<td class="ml-code">{{ row.code | e }}</td>
+				<td class="ml-designation">
+					{{ row.name | e }}
+					{%- if row.description %}<div class="ml-desc">{{ row.description }}</div>{% endif %}
+				</td>
+				<td class="ml-num">{{ row.qty }}</td>
+				<td class="ml-uom">{{ row.uom | e }}</td>
+				<td class="ml-num">{{ row.price }}</td>
+				{%- if f.lines.show_discount %}<td class="ml-num">{{ row.discount }}</td>{% endif %}
+				{%- if f.lines.show_tva %}<td class="ml-num">{{ row.tva }}</td>{% endif %}
+				<td class="ml-num">{{ row.amount }}</td>
+			</tr>
+			{%- endfor %}
+		</tbody>
+	</table>
+
+	<div class="ml-bottom">
+		<div class="ml-side">
+			{%- if f.tva %}
+			<table class="ml-small-table">
+				<thead><tr>
+					<th>{{ _("Taxe") }}</th><th class="ml-num">{{ _("Taux") }}</th>
+					<th class="ml-num">{{ _("Base HT") }}</th><th class="ml-num">{{ _("Montant") }}</th>
+				</tr></thead>
+				<tbody>
+					{%- for row in f.tva %}
+					<tr>
+						<td>{{ row.label | e }}</td><td class="ml-num">{{ row.rate }}</td>
+						<td class="ml-num">{{ row.base }}</td><td class="ml-num">{{ row.amount }}</td>
+					</tr>
+					{%- endfor %}
+				</tbody>
+			</table>
+			{%- endif %}
+			{%- if f.kind != "credit_note" %}
+			<div>
+				<p class="ml-label">{{ _("Règlement") }}</p>
+				<p>{{ _("Mode de règlement :") }} {{ (f.payment.modes or "—") | e }}</p>
+				{%- if f.payment.terms %}<p>{{ _("Conditions :") }} {{ f.payment.terms | e }}</p>{% endif %}
+				{%- if f.payment.schedule %}
+				<table class="ml-small-table">
+					<thead><tr><th>{{ _("Échéance") }}</th><th>{{ _("Mode") }}</th><th class="ml-num">{{ _("Montant") }}</th></tr></thead>
+					<tbody>
+						{%- for row in f.payment.schedule %}
+						<tr><td>{{ row.date }}</td><td>{{ row.mode | e }}</td><td class="ml-num">{{ row.amount }}</td></tr>
+						{%- endfor %}
+					</tbody>
+				</table>
+				{%- endif %}
+			</div>
+			{%- endif %}
+		</div>
+		<table class="ml-totals">
+			{%- for row in f.totals %}
+			<tr{% if row.strong %} class="ml-strong"{% endif %}>
+				<td>{{ row.label | e }}</td><td class="ml-num">{{ row.value }} {{ f.currency | e }}</td>
+			</tr>
+			{%- endfor %}
+		</table>
+	</div>
+
+	{%- if f.company_currency %}<p class="ml-currency">{{ f.company_currency | e }}</p>{% endif %}
+
+	<div class="ml-words">
+		{{ f.words_intro | e }} : <strong class="ml-amount">{{ f.words | e }}</strong>.
+	</div>
+
+	{%- if f.mentions %}<div class="ml-mentions">{{ f.mentions | e }}</div>{% endif %}
+</div>
+
+<div id="footer-html">
+	<div class="ml-facture">
+		<div class="ml-footer">
+			<p>
+				<strong class="ml-id">{{ f.seller.name | e }}{% if f.seller.legal_form %} {{ f.seller.legal_form | e }}{% endif %}</strong>
+				{%- if f.seller.capital %}<span class="ml-sep">·</span><span class="ml-id">{{ _("Capital") }} {{ f.seller.capital }}</span>{% endif %}
+				{%- if f.seller.address_line %}<span class="ml-sep">·</span>{{ f.seller.address_line | e }}{% endif %}
+			</p>
+			{%- if f.seller.ids %}
+			<p>
+				{%- for label, value in f.seller.ids %}{% if not loop.first %}<span class="ml-sep">·</span>{% endif %}<span class="ml-id">{{ label | e }} {{ value | e }}</span>{% endfor %}
+			</p>
+			{%- endif %}
+			{%- if f.seller.bank or f.seller.website %}
+			<p>
+				{%- if f.seller.bank %}{{ f.seller.bank.bank | e }} {{ f.seller.bank.label | e }} {{ f.seller.bank.number | e }}{% endif -%}
+				{%- if f.seller.bank and f.seller.website %}<span class="ml-sep">·</span>{% endif -%}
+				{%- if f.seller.website %}{{ f.seller.website | e }}{% endif -%}
+			</p>
+			{%- endif %}
+			<p class="ml-page">{{ f.title.heading | e }} {{ _("N°") }} {{ f.title.number | e }}<span class="ml-sep">·</span>{{ _("Page") }} <span class="page"></span> / <span class="topage"></span></p>
+		</div>
+	</div>
+</div>
