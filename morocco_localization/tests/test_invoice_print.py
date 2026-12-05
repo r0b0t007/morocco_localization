@@ -417,6 +417,9 @@ class TestInvoicePrint(IntegrationTestCase):
 		original = self.draft()
 		original.submit()
 		credit_note = make_return_doc("Sales Invoice", original.name)
+		# Dated in the test fiscal year: a CI site has none for today.
+		credit_note.set_posting_time = 1
+		credit_note.posting_date = original.posting_date
 		credit_note.insert()
 		f = ml_facture(self.issued(credit_note, "AV-2021-00001"))
 		self.assertEqual(self.summary(f), [("20 %", "300.00", "60.00"), ("10 %", "501.00", "50.10")])
