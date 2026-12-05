@@ -138,6 +138,8 @@ class TestInvoicePrint(IntegrationTestCase):
 		frappe.db.set_value("Company", COMPANY, {**SELLER, "company_logo": None})
 		frappe.db.set_value("Customer", CUSTOMER, "ice", CUSTOMER_ICE)
 		frappe.clear_document_cache("Company", COMPANY)
+		# The test lines repeat the one test item; a fresh site refuses that by default.
+		frappe.db.set_single_value("Selling Settings", "allow_multiple_items", 1)
 		for patcher in (
 			patch.object(Numbers, "number_format", staticmethod(lambda currency: "#,###.##")),
 			patch.object(invoice_numbering, "is_enabled", return_value=False),
