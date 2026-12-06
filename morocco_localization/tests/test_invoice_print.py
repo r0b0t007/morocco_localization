@@ -699,7 +699,7 @@ class TestInvoicePrint(IntegrationTestCase):
 		)
 		doc.discount_amount = 0
 		doc.save()
-		self.assertTrue(doc.items[0].distributed_discount_amount)  # what ERPNext left behind
+		# ERPNext 16.61 keeps the line's share of the old discount here; newer versions clear it.
 		f = ml_facture(self.issued(doc))
 		self.assertEqual(f.lines.rows[0].amount, "100.00")
 		self.assertNotIn("Remise", [label for label, _value in self.totals(f)])
