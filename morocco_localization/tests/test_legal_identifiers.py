@@ -1,0 +1,64 @@
+"""Legal identifiers (CHW-103). Fictional customers, rolled back after each test."""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from morocco_localization.legal_identifiers import validate_ice
+
+SAVEPOINT = "test_legal_identifiers"
+
+
+class TestLegalIdentifiers(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		frappe.db.savepoint(SAVEPOINT)
+
+	def tearDown(self):
+		frappe.db.rollback(save_point=SAVEPOINT)
+		super().tearDown()
+
+	def customer(self, ice):
+		return frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "_Test LI Customer", "ice": ice}
+		).insert(ignore_permissions=True)
+
+	def test_fields_exist(self):
+		for doctype in ("Company", "Customer", "Supplier"):
+			with self.subTest(doctype=doctype):
+				self.assertTrue(frappe.get_meta(doctype).has_field("ice"))
+				self.assertTrue(frappe.get_meta(doctype).has_field("identifiant_fiscal"))
+		for field in (
+			"registre_commerce",
+			"taxe_professionnelle",
+			"cnss",
+			"forme_juridique",
+			"capital_social",
+		):
+			self.assertTrue(frappe.get_meta("Company").has_field(field), field)
+		self.assertTrue(frappe.get_meta("Sales Invoice").get_field("ice_client").read_only)
+
+	def test_ice_has_fifteen_digits(self):
+		self.assertEqual(self.customer("001 234 567.000-089").ice, "001234567000089")
+
+	def test_invalid_ice_is_refused(self):
+		for ice in ("12345", "0012345670000890", "00123456700008A"):
+			with self.subTest(ice=ice), self.assertRaises(frappe.ValidationError):
+				self.customer(ice)
+
+	def test_empty_ice_is_allowed(self):
+		self.assertFalse(self.customer("").ice)
+
+	def test_company_and_supplier_ice(self):
+		for doctype in ("Company", "Supplier"):
+			with self.subTest(doctype=doctype):
+				doc = frappe.new_doc(doctype)
+				doc.ice = "001 234 567 000 089"
+				validate_ice(doc)
+				self.assertEqual(doc.ice, "001234567000089")
+				doc.ice = "<b>12</b>"
+				with self.assertRaises(frappe.ValidationError):
+					validate_ice(doc)
+				self.assertIn(
+					"morocco_localization.legal_identifiers.validate_ice",
+					frappe.get_hooks("doc_events")[doctype]["validate"],
+				)

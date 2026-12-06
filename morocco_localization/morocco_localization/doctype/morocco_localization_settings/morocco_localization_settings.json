@@ -13,7 +13,11 @@
   "cheque_account_enabled",
   "cheque_account_name",
   "cheque_account_number",
-  "cheque_mode_of_payment"
+  "cheque_mode_of_payment",
+  "impression_section",
+  "comptes_tva",
+  "mode_reglement_defaut",
+  "mentions_facture"
  ],
  "fields": [
   {
@@ -86,11 +90,35 @@
    "options": "Mode of Payment",
    "label": "Mode de paiement des chèques reçus",
    "description": "Vide : « Chèque client », créé au besoin. Ne choisissez pas le mode « Chèque » d'ERPNext : il sert aussi aux chèques émis, qui sortent de la banque."
+  },
+  {
+   "fieldname": "impression_section",
+   "fieldtype": "Section Break",
+   "label": "Impression des factures"
+  },
+  {
+   "fieldname": "comptes_tva",
+   "fieldtype": "Table MultiSelect",
+   "label": "Comptes de TVA facturée",
+   "options": "Morocco Localization TVA Account",
+   "description": "Les lignes de taxes sur ces comptes sont la TVA imprimée par taux. Vide : les comptes 4455 du plan comptable (CGNC)."
+  },
+  {
+   "fieldname": "mode_reglement_defaut",
+   "fieldtype": "Data",
+   "label": "Mode de règlement par défaut",
+   "description": "Imprimé quand l'échéancier de la facture n'indique aucun mode de paiement, par exemple « Chèque ou virement »."
+  },
+  {
+   "fieldname": "mentions_facture",
+   "fieldtype": "Small Text",
+   "label": "Mentions en bas de facture",
+   "description": "Imprimées sous le montant en lettres : pénalités de retard (loi 69-21), escompte, réserve de propriété…"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 16:00:00",
+ "modified": "2026-12-05 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Morocco Localization",
  "name": "Morocco Localization Settings",
