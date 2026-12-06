@@ -3,7 +3,8 @@
 Custom Fields (fixtures of this app): on Company, the seller's identifiers and its legal form and
 capital, printed at the foot of every invoice page (art. 145 CGI); on Customer and Supplier, ICE
 and IF (and RC for customers); on Sales Invoice, the customer's ICE, IF and RC copied when the
-invoice is saved, so that a later change of the customer does not change an issued invoice. The
+invoice is saved, so that a later change of the customer does not change an issued invoice (a
+credit note takes those of the invoice it corrects). The
 seller's identifiers are read from the Company when printing: a change there (a new capital)
 shows on reprints of older invoices.
 
@@ -15,7 +16,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html
+from frappe.utils import cint, escape_html, flt
 
 ICE_DIGITS = 15
 
@@ -48,20 +49,25 @@ CUSTOMER_IDENTIFIERS = {
 
 
 def copy_customer_identifiers(doc, method=None) -> None:
-	"""Sales Invoice: copy the customer's identifiers on each save and on submit (not after)."""
+	"""Sales Invoice: copy the customer's identifiers on each save and on submit (not after). A
+	credit note copies those printed on the invoice it corrects."""
 	fields = {source: target for source, target in CUSTOMER_IDENTIFIERS.items() if doc.meta.has_field(target)}
 	if not fields:
 		return
-	values = (
-		frappe.db.get_value("Customer", doc.customer, list(fields), as_dict=True) if doc.customer else None
-	) or {}
+	if doc.get("return_against"):
+		values = frappe.db.get_value("Sales Invoice", doc.return_against, list(fields.values()), as_dict=True)
+		values = {source: (values or {}).get(target) for source, target in fields.items()}
+	elif doc.customer:
+		values = frappe.db.get_value("Customer", doc.customer, list(fields), as_dict=True)
+	else:
+		values = None
 	for source, target in fields.items():
-		doc.set(target, values.get(source))
+		doc.set(target, (values or {}).get(source))
 
 
 def fill_invoice_identifiers() -> None:
-	"""after_migrate: invoices saved before the copy (or before the fields existed) take their
-	customer's current identifiers, once. Only empty fields are filled."""
+	"""Patch, once: invoices saved before the copy existed take their customer's current
+	identifiers. Only empty fields are filled; cancelled invoices are left as they are."""
 	meta = frappe.get_meta("Sales Invoice")
 	for source, target in CUSTOMER_IDENTIFIERS.items():
 		if not meta.has_field(target) or not frappe.get_meta("Customer").has_field(source):
@@ -73,6 +79,7 @@ def fill_invoice_identifiers() -> None:
 			.join(customer)
 			.on(customer.name == invoice.customer)
 			.set(invoice[target], customer[source])
+			.where(invoice.docstatus != 2)
 			.where((invoice[target].isnull()) | (invoice[target] == ""))
 			.where(customer[source].isnotnull() & (customer[source] != ""))
 			.run()
@@ -113,7 +120,37 @@ def warn_missing(doc, method=None) -> None:
 				escape_html(doc.customer_name or doc.customer)
 			)
 		)
-	from morocco_localization.invoice_print import default_payment_mode, mentions
+	from morocco_localization.invoice_print import default_payment_mode, is_tva, mentions, tva_accounts
+
+	accounts = tva_accounts(doc.company)
+	if not any(is_tva(tax, accounts) for tax in doc.get("taxes") or []):
+		messages.append(
+			_("Aucune ligne de TVA : la facture imprimée ne porte pas de TVA, ni de mention d'exonération.")
+		)
+	elif accounts is None:
+		messages.append(
+			_(
+				"Comptes de TVA non renseignés : indiquez-les dans Morocco Localization Settings, "
+				"« Comptes de TVA facturée »."
+			)
+		)
+	if accounts is not None:
+		# A tax on the net total, on a tax account that is not a TVA one: likely a TVA rate whose
+		# account is missing from the list. It prints after the total TTC, its lines "Exonéré".
+		for tax in doc.get("taxes") or []:
+			if (
+				tax.charge_type == "On Net Total"
+				and tax.account_head not in accounts
+				and flt(tax.tax_amount_after_discount_amount)
+				and frappe.get_cached_value("Account", tax.account_head, "account_type") == "Tax"
+			):
+				messages.append(
+					_(
+						"Ligne de taxes {0} : le compte {1} n'est pas un compte de TVA facturée, la "
+						"facture l'imprime hors TVA. S'il s'agit de TVA, ajoutez-le dans Morocco "
+						"Localization Settings, « Comptes de TVA facturée »."
+					).format(tax.idx, escape_html(tax.account_head))
+				)
 
 	has_mode = any(row.mode_of_payment for row in doc.get("payment_schedule") or []) or any(
 		row.mode_of_payment for row in doc.get("payments") or []

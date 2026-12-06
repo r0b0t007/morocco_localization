@@ -104,10 +104,8 @@ fixtures = [
 # after_install = "morocco_localization.install.after_install"
 
 # Cheque account for companies created before the setting or by a fixture (CHW-110).
-# Customer identifiers on invoices saved before they were copied (CHW-104).
 after_migrate = [
 	"morocco_localization.cheque_account.setup_all_companies",
-	"morocco_localization.legal_identifiers.fill_invoice_identifiers",
 ]
 
 # Uninstallation
@@ -181,7 +179,11 @@ doc_events = {
 	# (CHW-109).
 	"Sales Invoice": {
 		# The customer's ICE, IF and RC kept on the invoice (CHW-103).
-		"validate": "morocco_localization.legal_identifiers.copy_customer_identifiers",
+		# What the invoice could not print truthfully is refused (CHW-104).
+		"validate": [
+			"morocco_localization.legal_identifiers.copy_customer_identifiers",
+			"morocco_localization.invoice_print.validate_invoice",
+		],
 		"before_submit": "morocco_localization.invoice_numbering.before_submit",
 		"on_submit": [
 			"morocco_localization.invoice_numbering.on_submit",
@@ -243,10 +245,11 @@ doc_events = {
 # ------------------------------
 #
 # Specify custom mixins to extend the standard doctype controller.
-# The amount in words in French on the documents that print one (CHW-104).
+# The amount in words in French on the sales documents, printed for Moroccan customers (CHW-104).
+# Purchase documents keep the user's language: orders go to foreign suppliers.
 extend_doctype_class = {
 	doctype: ["morocco_localization.amount_in_words.FrenchAmountInWords"]
-	for doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice", "Purchase Order")
+	for doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice")
 }
 
 # Overriding Methods

@@ -15,6 +15,7 @@
   "cheque_account_number",
   "cheque_mode_of_payment",
   "impression_section",
+  "comptes_tva",
   "mode_reglement_defaut",
   "mentions_facture"
  ],
@@ -96,6 +97,13 @@
    "label": "Impression des factures"
   },
   {
+   "fieldname": "comptes_tva",
+   "fieldtype": "Table MultiSelect",
+   "label": "Comptes de TVA facturée",
+   "options": "Morocco Localization TVA Account",
+   "description": "Les lignes de taxes sur ces comptes sont la TVA imprimée par taux. Vide : les comptes 4455 du plan comptable (CGNC)."
+  },
+  {
    "fieldname": "mode_reglement_defaut",
    "fieldtype": "Data",
    "label": "Mode de règlement par défaut",
@@ -110,7 +118,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-05 14:00:00.000000",
+ "modified": "2026-12-05 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Morocco Localization",
  "name": "Morocco Localization Settings",

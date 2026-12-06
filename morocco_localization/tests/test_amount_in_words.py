@@ -73,3 +73,19 @@ class TestAmountInWords(IntegrationTestCase):
 	def test_cents_are_never_dropped(self):
 		with patch.object(amount_in_words, "currency_words", return_value=("xyz", "xyz", "", "", 100)):
 			self.assertEqual(montant_en_lettres(12.5, "XYZ"), "douze xyz et 50/100")
+
+	def test_feminine_currency(self):
+		self.check(
+			[
+				(1, "une livre sterling"),
+				(21, "vingt et une livres sterling"),
+				(81, "quatre-vingt-une livres sterling"),
+				(11, "onze livres sterling"),
+				(1.01, "une livre sterling et un penny"),
+				(1000000, "un million de livres sterling"),
+			],
+			"GBP",
+		)
+
+	def test_currency_missing_from_the_table_reads_by_its_code(self):
+		self.assertEqual(montant_en_lettres(1200.5, "XOF"), "mille deux cents XOF et 50/100")

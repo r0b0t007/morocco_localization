@@ -11,6 +11,7 @@ plural from two units ("un dirham", "deux dirhams", "zéro dirham"), "de" after 
 milliard ("un million de dirhams"), and the cents after "et".
 """
 
+import re
 from decimal import ROUND_HALF_UP, Decimal
 
 import frappe
@@ -27,6 +28,8 @@ CURRENCY_WORDS = {
 	"CNY": ("yuan", "yuans", "fen", "fen"),
 	"AED": ("dirham émirien", "dirhams émiriens", "fils", "fils"),
 }
+# Currencies whose name is feminine: "une livre sterling", "vingt et une livres sterling".
+FEMININE = {"GBP"}
 
 
 def number_in_words(number: int) -> str:
@@ -37,19 +40,17 @@ def number_in_words(number: int) -> str:
 
 def currency_words(currency: str | None) -> tuple[str, str, str, str, int]:
 	"""Names of the currency and its fraction, and the number of fraction units (100)."""
-	values = (
-		frappe.get_cached_value("Currency", currency, ["currency_name", "fraction", "fraction_units"])
+	units = (
+		frappe.get_cached_value("Currency", currency, "fraction_units")
 		if currency and frappe.db.exists("Currency", currency)
 		else None
 	)
-	name, fraction, units = values or (currency or "", "", 100)
-	units = cint(units)
+	units = cint(units) if units is not None else 100
 	if currency in CURRENCY_WORDS:
 		return (*CURRENCY_WORDS[currency], units or 100)
-	# Unknown to the table: the currency's own names, unchanged in the plural.
-	name = (name or currency or "").lower()
-	fraction = (fraction or "").lower()
-	return name, name, fraction, fraction, units
+	# Unknown to the table: the Currency record names it in English. Its code instead, and the
+	# cents in figures ("mille deux cents XOF et 50/100").
+	return currency or "", currency or "", "", "", units
 
 
 def _with_unit(count: int, words: str, singular: str, plural: str) -> str:
@@ -70,7 +71,11 @@ def montant_en_lettres(amount, currency: str | None = "MAD") -> str:
 	main = int(value)
 	cents = int((value - main) * units) if units > 1 else 0
 
-	main_words = _with_unit(main, number_in_words(main), singular, plural)
+	words = number_in_words(main)
+	if currency in FEMININE:
+		# "un" ending the number agrees with the currency: une, vingt et une, quatre-vingt-une.
+		words = re.sub(r"(^|[ -])un$", r"\1une", words)
+	main_words = _with_unit(main, words, singular, plural)
 	if not cents:
 		return main_words
 	if not fraction_singular:

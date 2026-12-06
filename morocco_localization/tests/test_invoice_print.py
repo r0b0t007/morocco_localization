@@ -40,6 +40,8 @@ SELLER = {
 	"capital_social": 100000,
 }
 CUSTOMER_ICE = "000000000000002"
+# The tests pin the TVA account (setUp); the real lookup is tested on its own.
+TVA_ACCOUNTS = invoice_print.tva_accounts
 
 
 def _tax_account() -> str:
@@ -139,8 +141,9 @@ class TestInvoicePrint(IntegrationTestCase):
 		frappe.db.set_value("Customer", CUSTOMER, "ice", CUSTOMER_ICE)
 		frappe.clear_document_cache("Company", COMPANY)
 		# The test lines repeat the one test item; a fresh site refuses that by default.
-		frappe.db.set_single_value("Selling Settings", "allow_multiple_items", 1)
+		self.enterContext(self.change_settings("Selling Settings", allow_multiple_items=1))
 		for patcher in (
+			patch.object(invoice_print, "tva_accounts", return_value={_tax_account()}),
 			patch.object(Numbers, "number_format", staticmethod(lambda currency: "#,###.##")),
 			patch.object(invoice_numbering, "is_enabled", return_value=False),
 			patch.object(invoice_print, "mentions", return_value=""),
@@ -192,7 +195,7 @@ class TestInvoicePrint(IntegrationTestCase):
 		"""A saved draft: ERPNext stores its item-wise tax details."""
 		return invoice(
 			items=items or self.items(),
-			taxes=taxes or [self.tva()],
+			taxes=[self.tva()] if taxes is None else taxes,
 			disable_rounded_total=0,
 			po_no="CMD-0042",
 			**fields,
@@ -218,7 +221,7 @@ class TestInvoicePrint(IntegrationTestCase):
 				"posting_date": "2021-03-20",
 				"ice_client": CUSTOMER_ICE,
 				"items": [{"uom": "Unité", **row} for row in items],
-				"taxes": taxes or [self.tva()],
+				"taxes": [self.tva()] if taxes is None else taxes,
 				"docstatus": 1,
 				**fields,
 			}
@@ -239,6 +242,24 @@ class TestInvoicePrint(IntegrationTestCase):
 
 	def summary(self, f):
 		return [(row.rate, row.base, row.amount) for row in f.tva]
+
+	def assert_adds_up(self, f):
+		"""Every printed figure adds up: the lines to the total HT, each total to the lines above it,
+		the TVA summary to the total TVA."""
+		rows = [(row.label, row.number) for row in f.totals]
+		self.assertAlmostEqual(sum(row.number for row in f.lines.rows), rows[0][1], places=2)
+		running = 0.0
+		for label, number in rows:
+			if label == "Total HT":
+				running = number
+			elif label in ("Total HT net", "Total TTC", "Total", "Net à payer", "Reste à payer"):
+				self.assertAlmostEqual(running, number, places=2, msg=f"{label}: {rows}")
+				running = number
+			else:
+				running += number
+		if f.tva:
+			total_tva = dict(rows)["Total TVA"]
+			self.assertAlmostEqual(sum(row.number for row in f.tva), total_tva, places=2)
 
 	# Content
 
@@ -278,6 +299,7 @@ class TestInvoicePrint(IntegrationTestCase):
 		self.assertEqual(f.seller.capital, "100,000.00 " + doc.currency)
 		self.assertIn(("ICE", CUSTOMER_ICE), f.client.ids)
 		self.assertIn(("Votre commande", "CMD-0042"), f.references)
+		self.assert_adds_up(f)
 
 	def test_tva_without_item_tax_template(self):
 		"""The rate of the tax row itself: ERPNext saves no taxable amount per line."""
@@ -303,6 +325,7 @@ class TestInvoicePrint(IntegrationTestCase):
 			self.totals(f), [("Total HT", "1,500.00"), ("Total TVA", "200.00"), ("Total TTC", "1,700.00")]
 		)
 		self.assertEqual(f.words, "mille sept cents dirhams TTC")
+		self.assert_adds_up(f)
 
 	def test_prices_including_tva(self):
 		doc = self.draft(items=[self.line(120)], taxes=[self.tva(included_in_print_rate=1)])
@@ -313,6 +336,7 @@ class TestInvoicePrint(IntegrationTestCase):
 			self.totals(f), [("Total HT", "100.00"), ("Total TVA", "20.00"), ("Total TTC", "120.00")]
 		)
 		self.assertEqual(self.summary(f), [("20 %", "100.00", "20.00")])
+		self.assert_adds_up(f)
 
 	def test_discount_on_grand_total(self):
 		"""ERPNext takes it off the lines' net amounts and computes the TVA on what is left."""
@@ -329,6 +353,7 @@ class TestInvoicePrint(IntegrationTestCase):
 			],
 		)
 		self.assertEqual(self.summary(f), [("20 %", "900.00", "180.00")])
+		self.assert_adds_up(f)
 
 	def test_discount_on_net_total(self):
 		doc = self.draft(items=[self.line(1000)], apply_discount_on="Net Total", discount_amount=100)
@@ -369,6 +394,7 @@ class TestInvoicePrint(IntegrationTestCase):
 			],
 		)
 		self.assertEqual(f.words, "mille deux cent trois dirhams")
+		self.assert_adds_up(f)
 
 	def test_line_opposite_to_the_invoice_keeps_its_sign(self):
 		f = ml_facture(self.unsaved([self.line(100, qty=3), self.line(50, qty=-1)]))
@@ -376,6 +402,7 @@ class TestInvoicePrint(IntegrationTestCase):
 			[(row.qty, row.amount) for row in f.lines.rows], [("3", "300.00"), ("- 1", "- 50.00")]
 		)
 		self.assertEqual(self.totals(f)[0], ("Total HT", "250.00"))
+		self.assert_adds_up(f)
 
 	def test_foreign_currency(self):
 		doc = self.unsaved([self.line(100)], currency="EUR", conversion_rate=10.5)
@@ -416,6 +443,8 @@ class TestInvoicePrint(IntegrationTestCase):
 
 		original = self.draft()
 		original.submit()
+		# The customer's ICE changed since: the credit note keeps the one of the invoice.
+		frappe.db.set_value("Customer", CUSTOMER, "ice", "000000000000009")
 		credit_note = make_return_doc("Sales Invoice", original.name)
 		# Dated in the test fiscal year: a CI site has none for today.
 		credit_note.set_posting_time = 1
@@ -427,6 +456,8 @@ class TestInvoicePrint(IntegrationTestCase):
 			self.totals(f)[:3], [("Total HT", "801.00"), ("Total TVA", "110.10"), ("Total TTC", "911.10")]
 		)
 		self.assertEqual([row.qty for row in f.lines.rows], ["3", "2"])
+		self.assertEqual(credit_note.ice_client, CUSTOMER_ICE)
+		self.assert_adds_up(f)
 
 	def test_draft_never_reads_as_an_invoice(self):
 		doc = self.draft()
@@ -436,7 +467,7 @@ class TestInvoicePrint(IntegrationTestCase):
 
 	def test_print_through_frappe(self):
 		doc = self.draft()
-		frappe.db.set_single_value("Print Settings", "allow_print_for_draft", 1)
+		self.enterContext(self.change_settings("Print Settings", allow_print_for_draft=1))
 		html = frappe.get_print("Sales Invoice", doc.name, print_format="Facture Maroc", doc=doc)
 		self.assertIn("Arrêtée la présente facture à la somme de", html)
 		self.assertIn("neuf cent onze dirhams", html)
@@ -456,6 +487,18 @@ class TestInvoicePrint(IntegrationTestCase):
 		self.assertNotIn("<script>alert", html)
 		self.assertNotIn("onerror", html)
 		self.assertIn("&lt;script&gt;alert(3)", html)
+		# Text that parses as JSON, or a tag left open, is sanitized too (sanitize_html skips them
+		# unless told otherwise).
+		for text in (
+			'"<img src=x onerror=alert(4)>"',
+			"<img src=x onerror=alert(5)//",
+			'["<script>alert(6)</script>"]',
+		):
+			with self.subTest(text=text):
+				doc = self.unsaved([self.line(100, description=text)], address_display=text)
+				html = render(doc)
+				self.assertNotIn("onerror", html)
+				self.assertNotIn("<script>alert", html)
 
 	def test_legal_form_not_repeated(self):
 		frappe.db.set_value("Company", COMPANY, "forme_juridique", "Company")
@@ -466,9 +509,11 @@ class TestInvoicePrint(IntegrationTestCase):
 	# Amount in words on the other documents, legal identifiers
 
 	def test_french_words_on_every_path(self):
-		for doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice", "Purchase Order"):
+		for doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice"):
 			with self.subTest(doctype=doctype):
 				self.assertIsInstance(frappe.new_doc(doctype), FrenchAmountInWords)
+		# Purchase orders go to foreign suppliers: the user's language.
+		self.assertNotIsInstance(frappe.new_doc("Purchase Order"), FrenchAmountInWords)
 		doc = self.draft()
 		doc.set_total_in_words()
 		self.assertEqual(
@@ -488,10 +533,17 @@ class TestInvoicePrint(IntegrationTestCase):
 		self.assertEqual(f.client.ids, [("ICE", CUSTOMER_ICE), ("IF", "00000004"), ("RC", "00005")])
 
 	def test_older_invoices_get_the_customer_identifiers(self):
-		doc = self.draft()
+		doc, cancelled = self.draft(), self.draft()
 		frappe.db.set_value("Sales Invoice", doc.name, "ice_client", None)
+		frappe.db.set_value("Sales Invoice", cancelled.name, {"ice_client": None, "docstatus": 2})
 		legal_identifiers.fill_invoice_identifiers()
 		self.assertEqual(frappe.db.get_value("Sales Invoice", doc.name, "ice_client"), CUSTOMER_ICE)
+		self.assertIsNone(frappe.db.get_value("Sales Invoice", cancelled.name, "ice_client"))
+		# A patch, run once: not on every migrate.
+		self.assertNotIn(
+			"morocco_localization.legal_identifiers.fill_invoice_identifiers",
+			frappe.get_hooks("after_migrate", app_name="morocco_localization"),
+		)
 
 	def test_missing_identifiers_warn_on_submit(self):
 		frappe.db.set_value("Company", COMPANY, {"ice": None, "taxe_professionnelle": None})
@@ -505,6 +557,298 @@ class TestInvoicePrint(IntegrationTestCase):
 		self.assertIn("sans ICE", message)
 		self.assertIn("Aucun mode de règlement", message)
 		self.assertIn("loi 69-21", message)
+
+	def test_tva_is_recognised_by_its_account(self):
+		"""A tax on the net total on another account is not TVA: printed after the total TTC."""
+		levy = {
+			"charge_type": "On Net Total",
+			"account_head": _other_account(),
+			"description": "Taxe exemple",
+			"rate": 1,
+		}
+		f = ml_facture(self.issued(self.draft(items=[self.line(1000)], taxes=[self.tva(), levy])))
+		self.assertEqual(self.summary(f), [("20 %", "1,000.00", "200.00")])
+		self.assertEqual(f.lines.rows[0].tva, "20 %")
+		self.assertEqual(
+			self.totals(f),
+			[
+				("Total HT", "1,000.00"),
+				("Total TVA", "200.00"),
+				("Total TTC", "1,200.00"),
+				("Taxe exemple", "10.00"),
+				("Total", "1,210.00"),
+			],
+		)
+		self.assert_adds_up(f)
+
+	def test_tva_accounts_from_the_settings_or_the_chart(self):
+		listed = frappe._dict(comptes_tva=[frappe._dict(account=_tax_account())])
+		with patch.object(invoice_print.frappe, "get_cached_doc", return_value=listed):
+			self.assertEqual(TVA_ACCOUNTS(COMPANY), {_tax_account()})
+		with patch.object(invoice_print.frappe, "get_cached_doc", return_value=frappe._dict()):
+			accounts = TVA_ACCOUNTS(COMPANY)
+		numbered = frappe.get_all(
+			"Account",
+			filters={"company": COMPANY, "is_group": 0, "account_number": ("like", "4455%")},
+			pluck="name",
+		)
+		self.assertEqual(accounts, set(numbered) or None)
+
+	def test_tva_must_be_on_the_net_total(self):
+		transport = {
+			"charge_type": "Actual",
+			"account_head": _other_account(),
+			"description": "Transport",
+			"tax_amount": 100,
+		}
+		tva = self.tva(charge_type="On Previous Row Total", row_id=1)
+		with self.assertRaisesRegex(frappe.ValidationError, "la TVA se calcule sur le total net"):
+			self.draft(items=[self.line(1000)], taxes=[transport, tva])
+
+	def test_grand_total_discount_with_discount_accounting_is_refused(self):
+		"""ERPNext would book the TVA before the discount and the invoice charge it after."""
+		self.enterContext(self.change_settings("Selling Settings", enable_discount_accounting=1))
+		with self.assertRaisesRegex(frappe.ValidationError, "comptabilisation des remises"):
+			self.draft(
+				items=[self.line(1000)],
+				apply_discount_on="Grand Total",
+				discount_amount=120,
+				additional_discount_account=_other_account(),
+			)
+
+	def test_prices_including_tva_at_two_rates_add_up(self):
+		"""ERPNext's grand total may carry a cent over the TVA rounded per rate: it is printed as
+		rounding, so that HT + TVA = TTC."""
+		doc = self.unsaved(
+			[
+				self.line(1, item_tax_template=self.templates[20]),
+				self.line(7, item_tax_template=self.templates[10]),
+			],
+			taxes=[self.tva(included_in_print_rate=1)],
+			disable_rounded_total=1,
+		)
+		f = ml_facture(doc)
+		self.assert_adds_up(f)
+		self.assertEqual(f.totals[-1].value, "8.00")
+		self.assertIn(("Arrondi", "0.01"), self.totals(f))
+
+	def test_discount_with_prices_including_tva(self):
+		doc = self.draft(
+			items=[self.line(120)],
+			taxes=[self.tva(included_in_print_rate=1)],
+			apply_discount_on="Net Total",
+			discount_amount=10,
+		)
+		f = ml_facture(self.issued(doc))
+		row = f.lines.rows[0]
+		self.assertEqual((row.price, row.amount), ("100.00", "100.00"))
+		self.assertEqual(
+			self.totals(f)[:5],
+			[
+				("Total HT", "100.00"),
+				("Remise", "- 10.00"),
+				("Total HT net", "90.00"),
+				("Total TVA", "18.00"),
+				("Total TTC", "108.00"),
+			],
+		)
+		self.assert_adds_up(f)
+
+	def test_unit_price_from_a_price_including_tva(self):
+		doc = self.draft(items=[self.line(10, qty=3)], taxes=[self.tva(included_in_print_rate=1)])
+		row = ml_facture(self.issued(doc)).lines.rows[0]
+		self.assertEqual((row.qty, row.price, row.amount), ("3", "8.3333", "25.00"))
+
+	def test_invoice_without_tva(self):
+		f = ml_facture(self.unsaved([self.line(1000)], taxes=[]))
+		self.assertEqual(f.tva, [])
+		self.assertEqual(f.lines.rows[0].tva, "")
+		self.assertEqual(self.totals(f), [("Total HT", "1,000.00"), ("Total TTC", "1,000.00")])
+		self.assertEqual(f.words, "mille dirhams")
+		with patch.object(legal_identifiers.frappe, "msgprint") as msgprint:
+			legal_identifiers.warn_missing(self.draft(items=[self.line(1000)], taxes=[]))
+		self.assertIn("Aucune ligne de TVA", msgprint.call_args.args[0])
+
+	def test_advances_in_the_receivable_currency(self):
+		"""An EUR invoice on a MAD receivable: the advance is in MAD."""
+		doc = self.unsaved([self.line(100)], currency="EUR", conversion_rate=10.5)
+		doc.party_account_currency = "MAD"
+		doc.total_advance = 630
+		f = ml_facture(doc)
+		self.assertEqual(self.totals(f)[-2:], [("Acomptes déduits", "- 60.00"), ("Reste à payer", "60.00")])
+		self.assert_adds_up(f)
+
+	def test_paid_at_the_till(self):
+		doc = self.unsaved([self.line(1000)])
+		doc.paid_amount, doc.change_amount, doc.write_off_amount = 1200, 0.4, 0.4
+		f = ml_facture(doc)
+		self.assertEqual(
+			self.totals(f)[-3:],
+			[("Écart de règlement", "- 0.40"), ("Réglé", "- 1,199.60"), ("Reste à payer", "0.00")],
+		)
+		self.assert_adds_up(f)
+
+	def test_removed_discount_with_prices_including_tva(self):
+		"""ERPNext keeps the spread discount on the lines after the discount is removed or turned
+		into a cash discount: it is not printed."""
+		doc = self.draft(
+			items=[self.line(120)],
+			taxes=[self.tva(included_in_print_rate=1)],
+			apply_discount_on="Grand Total",
+			discount_amount=12,
+		)
+		doc.discount_amount = 0
+		doc.save()
+		self.assertTrue(doc.items[0].distributed_discount_amount)  # what ERPNext left behind
+		f = ml_facture(self.issued(doc))
+		self.assertEqual(f.lines.rows[0].amount, "100.00")
+		self.assertNotIn("Remise", [label for label, _value in self.totals(f)])
+		self.assert_adds_up(f)
+
+		doc = self.draft(
+			items=[self.line(120)],
+			taxes=[self.tva(included_in_print_rate=1)],
+			apply_discount_on="Grand Total",
+			discount_amount=12,
+		)
+		doc.is_cash_or_non_trade_discount = 1
+		doc.save()
+		f = ml_facture(self.issued(doc))
+		self.assert_adds_up(f)
+		self.assertIn(("Escompte", "- 12.00"), self.totals(f))
+
+	def test_cgnc_accounts_when_none_is_listed_for_the_company(self):
+		parent = frappe.db.get_value(
+			"Account",
+			{"company": COMPANY, "root_type": "Liability", "is_group": 1},
+			"name",
+			order_by="lft desc",
+		)
+		account = frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": "_Test ML État TVA facturée",
+				"account_number": "44551",
+				"company": COMPANY,
+				"parent_account": parent,
+				"account_type": "Tax",
+				"root_type": "Liability",
+			}
+		).insert(ignore_permissions=True)
+		# The list names another company's account only.
+		listed = frappe._dict(comptes_tva=[frappe._dict(account="_Test ML TVA - Autre société")])
+		with patch.object(invoice_print.frappe, "get_cached_doc", return_value=listed):
+			self.assertEqual(TVA_ACCOUNTS(COMPANY), {account.name})
+
+	def test_pos_consolidation_keeps_its_tva(self):
+		"""The invoice consolidating POS sales carries the TVA as fixed amounts, with the POS
+		invoices' details per line."""
+		tva = self.tva(charge_type="Actual", tax_amount=200, dont_recompute_tax=1)
+		tva.pop("rate")
+		doc = self.unsaved([self.line(1000)], taxes=[tva], is_consolidated=1)
+		invoice_print.validate_invoice(doc)
+		doc.items[0].name, doc.taxes[0].name = "ml-item-1", "ml-tax-1"
+		doc.set(
+			"item_wise_tax_details",
+			[
+				{
+					"item_row": "ml-item-1",
+					"tax_row": "ml-tax-1",
+					"rate": 20,
+					"amount": 200,
+					"taxable_amount": 1000,
+				}
+			],
+		)
+		f = ml_facture(doc)
+		self.assertEqual(self.summary(f), [("20 %", "1,000.00", "200.00")])
+		self.assert_adds_up(f)
+
+	def test_tva_that_cannot_split_by_rate_still_prints(self):
+		"""An invoice saved before the check (or its credit note) prints, its TVA on its own line."""
+		transport = {
+			"charge_type": "Actual",
+			"account_head": _other_account(),
+			"description": "Transport",
+			"tax_amount": 100,
+		}
+		tva = self.tva(charge_type="On Previous Row Total", row_id=1)
+		doc = self.unsaved([self.line(1000)], taxes=[transport, tva])
+		with patch.object(invoice_print.frappe, "msgprint") as msgprint:
+			f = ml_facture(doc)
+		self.assertIn("imprimée hors du détail", msgprint.call_args.args[0])
+		self.assertEqual(f.tva, [])
+		self.assertIn(("TVA", "220.00"), self.totals(f))
+		self.assert_adds_up(f)
+		doc.is_return, doc.return_against = 1, "FA-2021-00001"
+		invoice_print.validate_invoice(doc)
+
+	def test_tva_not_applicable_prints_no_rate(self):
+		template = frappe.get_doc(
+			{
+				"doctype": "Item Tax Template",
+				"title": "_Test ML TVA non applicable",
+				"company": COMPANY,
+				"taxes": [{"tax_type": _tax_account(), "not_applicable": 1}],
+			}
+		).insert(ignore_permissions=True)
+		doc = self.draft(items=[self.line(1000, item_tax_template=template.name)])
+		f = ml_facture(self.issued(doc))
+		self.assertNotEqual(f.lines.rows[0].tva, "20 %")
+		self.assertNotIn("20 %", [row.rate for row in f.tva])
+		self.assert_adds_up(f)
+
+	def test_tax_account_missing_from_the_tva_list_warns(self):
+		parent = frappe.db.get_value("Account", _tax_account(), "parent_account")
+		other = frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": "_Test ML TVA 14",
+				"company": COMPANY,
+				"parent_account": parent,
+				"account_type": "Tax",
+			}
+		).insert(ignore_permissions=True)
+		doc = self.draft(
+			items=[self.line(1000)], taxes=[self.tva(), self.tva(rate=14, account_head=other.name)]
+		)
+		with patch.object(legal_identifiers.frappe, "msgprint") as msgprint:
+			legal_identifiers.warn_missing(doc)
+		self.assertIn("n'est pas un compte de TVA facturée", msgprint.call_args.args[0])
+
+	def test_totals_that_do_not_match_are_not_printed(self):
+		doc = self.unsaved([self.line(1000)], disable_rounded_total=1)
+		doc.grand_total += 1
+		with self.assertRaisesRegex(frappe.ValidationError, "ne correspond pas"):
+			ml_facture(doc)
+
+	def test_seller_address_without_company_permission(self):
+		"""A customer printing from the portal has no access to the Company: the address prints."""
+		country = frappe.db.get_value("Company", COMPANY, "country") or "Morocco"
+		if not frappe.db.exists("Address Template", {"is_default": 1}):
+			frappe.get_doc(
+				{
+					"doctype": "Address Template",
+					"country": country,
+					"is_default": 1,
+					"template": "{{ address_line1 }}<br>{{ city }}",
+				}
+			).insert(ignore_permissions=True)
+		address = frappe.get_doc(
+			{
+				"doctype": "Address",
+				"address_title": "Exemple siège",
+				"address_line1": "1, rue de l'Exemple",
+				"city": "Ville Exemple",
+				"country": country,
+				"is_your_company_address": 1,
+				"links": [{"link_doctype": "Company", "link_name": COMPANY}],
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user("Guest")
+		self.assertIn("1, rue de l'Exemple", invoice_print.company_address(COMPANY))
+		self.assertTrue(address.name)
 
 	# Branding
 

@@ -1,7 +1,8 @@
 {#- Facture Maroc (CHW-104): invoices, credit notes and debit notes, art. 145 CGI.
     Content comes from morocco_localization.invoice_print.ml_facture; this file is layout only.
     Text from records is escaped (| e); addresses and item descriptions are the HTML that ERPNext
-    itself prints. The #footer-html block repeats on every page of a PDF. -#}
+    itself prints. The #footer-html block repeats on every page of a PDF; it is not marked
+    visible-pdf, so that an invoice printed from the browser still carries the identifiers once. -#}
 {%- set f = ml_facture(doc) -%}
 {%- set b = f.brand -%}
 {%- if b.font_url %}<link rel="stylesheet" href="{{ b.font_url | e }}">{% endif %}
@@ -179,7 +180,7 @@
 				<td class="ml-num">{{ row.qty }}</td>
 				<td class="ml-uom">{{ row.uom | e }}</td>
 				<td class="ml-num">{{ row.price }}</td>
-				{%- if f.lines.show_discount %}<td class="ml-num">{{ row.discount }}</td>{% endif %}
+				{%- if f.lines.show_discount %}<td class="ml-num">{{ row.discount | e }}</td>{% endif %}
 				{%- if f.lines.show_tva %}<td class="ml-num">{{ row.tva }}</td>{% endif %}
 				<td class="ml-num">{{ row.amount }}</td>
 			</tr>
@@ -246,7 +247,7 @@
 		<div class="ml-footer">
 			<p>
 				<strong class="ml-id">{{ f.seller.name | e }}{% if f.seller.legal_form %} {{ f.seller.legal_form | e }}{% endif %}</strong>
-				{%- if f.seller.capital %}<span class="ml-sep">·</span><span class="ml-id">{{ _("Capital") }} {{ f.seller.capital }}</span>{% endif %}
+				{%- if f.seller.capital %}<span class="ml-sep">·</span><span class="ml-id">{{ _("Capital") }} {{ f.seller.capital | e }}</span>{% endif %}
 				{%- if f.seller.address_line %}<span class="ml-sep">·</span>{{ f.seller.address_line | e }}{% endif %}
 			</p>
 			{%- if f.seller.ids %}
