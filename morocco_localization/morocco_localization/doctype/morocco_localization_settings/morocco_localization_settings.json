@@ -15,6 +15,7 @@
   "cheque_account_number",
   "cheque_mode_of_payment",
   "impression_section",
+  "facture_maroc_par_defaut",
   "comptes_tva",
   "mode_reglement_defaut",
   "mentions_facture"
@@ -97,6 +98,13 @@
    "label": "Impression des factures"
   },
   {
+   "default": "0",
+   "description": "Les factures et les avoirs s'ouvrent et s'impriment avec le format « Facture Maroc ». Décoché : le format par défaut d'ERPNext revient.",
+   "fieldname": "facture_maroc_par_defaut",
+   "fieldtype": "Check",
+   "label": "Imprimer avec « Facture Maroc » par défaut"
+  },
+  {
    "fieldname": "comptes_tva",
    "fieldtype": "Table MultiSelect",
    "label": "Comptes de TVA facturée",
@@ -118,7 +126,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-05 18:00:00.000000",
+ "modified": "2026-12-07 16:30:00.000000",
  "modified_by": "Administrator",
  "module": "Morocco Localization",
  "name": "Morocco Localization Settings",

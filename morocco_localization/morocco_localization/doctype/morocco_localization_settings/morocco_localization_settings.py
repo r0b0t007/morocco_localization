@@ -3,6 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
+from morocco_localization.default_print import apply_default_print_format, check_format
 from morocco_localization.invoice_numbering import (
 	COMPANY_PART,
 	SETTINGS,
@@ -23,6 +24,7 @@ class MoroccoLocalizationSettings(Document):
 
 	def validate(self):
 		self.keep_numbering_once_used()
+		check_format(self)
 		if cint(self.legal_invoice_numbering):
 			self.validate_invoice_series()
 			self.refuse_recurring_submit()
@@ -36,6 +38,7 @@ class MoroccoLocalizationSettings(Document):
 
 			frappe.clear_document_cache(self.doctype, self.name)
 			setup_all_companies()
+		apply_default_print_format()
 
 	def previous(self):
 		return self.get_doc_before_save() or (
