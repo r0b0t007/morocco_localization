@@ -103,9 +103,11 @@ fixtures = [
 # before_install = "morocco_localization.install.before_install"
 # after_install = "morocco_localization.install.after_install"
 
-# Cheque account for companies created before the setting or by a fixture (CHW-110).
+# Cheque account for companies created before the setting or by a fixture (CHW-110). Default print
+# of sales invoices, set again after ERPNext's own (CHW-104).
 after_migrate = [
 	"morocco_localization.cheque_account.setup_all_companies",
+	"morocco_localization.default_print.apply_default_print_format",
 ]
 
 # Uninstallation
