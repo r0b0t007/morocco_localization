@@ -101,7 +101,10 @@ fixtures = [
 # ------------
 
 # before_install = "morocco_localization.install.before_install"
-# after_install = "morocco_localization.install.after_install"
+# Morocco's regions as territories (CHW-109). On a new site the setup wizard runs after the apps
+# are installed and creates the territory tree: the regions are set up once it is done.
+after_install = "morocco_localization.regions.after_install"
+setup_wizard_complete = "morocco_localization.regions.after_setup_wizard"
 
 # Cheque account for companies created before the setting or by a fixture (CHW-110). Default print
 # of sales invoices, set again after ERPNext's own (CHW-104).
