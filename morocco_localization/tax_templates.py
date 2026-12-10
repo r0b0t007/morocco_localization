@@ -3,15 +3,19 @@
 ERPNext's data for Morocco (setup_wizard/data/country_wise_tax.json) misspells the country: a new
 company gets « Morroco VAT 20% » and « Morroco VAT 10% » as sales, purchase and item tax templates.
 They are renamed « Morocco VAT … », and the records that use them follow:
-- when a company is saved, after ERPNext has made them in its own on_update (a new company, or a
-  country changed to Morocco);
+- when a company is saved and ERPNext has just made them (a new company, or a country changed to
+  Morocco);
 - after the company's « create default tax template » button, which does not save the company;
 - at install on a site that has companies already, and once through a patch on sites installed
   before.
 
-ERPNext skips a template whose title the company already has, so once renamed, the button or a
-change of country makes the misspelled ones again. Those duplicates are merged into the renamed
-templates: their links move over and they are deleted, so the company keeps one default template.
+ERPNext skips a template only when the company has its title, so once renamed it would make them
+again. The button refuses when the company has them, as it did before the rename. A change of
+country back to Morocco still makes them again: each is merged into the renamed one when the two
+are the same (links moved, duplicate deleted), and left for a person to sort out otherwise.
+
+Not done in a before_insert renaming the title: ERPNext inserts with ignore_if_duplicate, and Frappe
+then inserts the template's tax rows under the existing one, which would charge the TVA twice.
 """
 
 import frappe
@@ -22,8 +26,6 @@ from frappe.utils import flt
 MISSPELLED = "Morroco "
 CORRECT = "Morocco "
 COUNTRY = "Morocco"
-# The templates in ERPNext's data, renamed.
-TITLES = ("Morocco VAT 20%", "Morocco VAT 10%")
 
 DOCTYPES = (
 	"Sales Taxes and Charges Template",
@@ -31,26 +33,17 @@ DOCTYPES = (
 	"Item Tax Template",
 )
 
+# Compared before a merge, besides the tax rows.
+HEADER_FIELDS = ("disabled", "tax_category")
+# Not compared on tax rows.
+ROW_BOOKKEEPING = {"name", "parent", "parentfield", "parenttype", "idx", "docstatus"}
+
 
 def company_saved(doc, method=None) -> None:
-	"""Company, on update. A failure is logged and never stops the company from being saved (the
-	setup wizard saves it)."""
-	if doc.country != COUNTRY:
-		return
-	savepoint = "morocco_tax_template_names"
-	frappe.db.savepoint(savepoint)
-	try:
+	"""Company, on update: ERPNext makes the templates in its own on_update, which runs first, when
+	the company is new or its country changed (check_country_change, on validate, sets the flag)."""
+	if doc.country == COUNTRY and frappe.flags.country_change:
 		fix_template_names(doc.name)
-	except Exception:
-		frappe.db.rollback(save_point=savepoint)
-		# After a change of country, ERPNext's new templates may leave two defaults: keep one.
-		frappe.log_error(
-			title=_("Modèles de taxes « Morroco » non renommés pour {0}").format(doc.name),
-			message=_(
-				"Renommez-les « Morocco … » et vérifiez qu'un seul modèle de vente et un seul d'achat "
-				"sont « Par défaut ».\n\n{0}"
-			).format(frappe.get_traceback()),
-		)
 
 
 def after_install() -> None:
@@ -63,29 +56,33 @@ class CompanyTaxTemplates:
 
 	@frappe.whitelist()
 	def create_default_tax_template(self):
-		# ERPNext looks for its own titles: with the templates renamed, it would make them again, and
-		# its « VAT 20% » and « VAT 10% » accounts too if they were renamed or removed. As before the
-		# rename, the button does nothing when they exist.
-		if has_all_templates(self.name):
-			frappe.msgprint(_("Les modèles de taxes par défaut existent déjà."))
-			return
+		frappe.only_for(("System Manager", "Accounts Manager"))
+		if self.country == COUNTRY and _has_templates(self.name):
+			# ERPNext would make them all again, with its « VAT 20% » and « VAT 10% » accounts if
+			# those were renamed. Raised, not printed: ERPNext's form then says nothing was created.
+			frappe.throw(
+				_(
+					"La société {0} a déjà ses modèles de taxes « Morocco VAT ». Pour en ajouter un, "
+					"créez-le depuis la liste des modèles."
+				).format(frappe.bold(self.name)),
+				title=_("Modèles de taxes existants"),
+			)
 		super().create_default_tax_template()
-		fix_template_names(self.name)
+		if self.country == COUNTRY:
+			fix_template_names(self.name)
 
 
-def has_all_templates(company: str) -> bool:
-	"""Whether the company has every template ERPNext's data makes, renamed. Should ERPNext's data
-	change, the button runs as in ERPNext and its new templates are renamed after it."""
-	return all(
-		set(TITLES) <= set(frappe.get_all(doctype, {"company": company}, pluck="title"))
+def _has_templates(company: str) -> bool:
+	return any(
+		frappe.db.exists(doctype, {"company": company, "title": ("like", f"{prefix}%")})
 		for doctype in DOCTYPES
+		for prefix in (CORRECT, MISSPELLED)
 	)
 
 
 def fix_template_names(company: str | None = None) -> None:
-	"""Rename the misspelled templates of a company, or of all companies. One whose correct name
-	exists is merged into it when both have the same tax rows (ERPNext's template made again);
-	otherwise both are left for a person to sort out, and the case is logged."""
+	"""Rename the misspelled templates of a company, or of all companies. One that fails is rolled
+	back and logged, and the others go on: never stops a company save, an install or a migrate."""
 	for doctype in DOCTYPES:
 		filters = {"title": ("like", f"{MISSPELLED}%")}
 		if company:
@@ -94,45 +91,74 @@ def fix_template_names(company: str | None = None) -> None:
 			# LIKE ignores case; a title typed « MORROCO … » by hand is left to its author.
 			if not row.title.startswith(MISSPELLED):
 				continue
-			title = CORRECT + row.title.removeprefix(MISSPELLED)
-			name = row.name.replace(row.title, title, 1)
-			if name == row.name:
-				continue
-			merge = bool(frappe.db.exists(doctype, name))
-			if merge and not _merge_into(doctype, row.name, name):
-				continue
-			rename_doc(
-				doctype,
-				row.name,
-				name,
-				merge=merge,
-				ignore_permissions=True,
-				show_alert=False,
-				rebuild_search=False,
-			)
-			if not merge:
-				frappe.db.set_value(doctype, name, "title", title, update_modified=False)
+			savepoint = "morocco_tax_template_name"
+			frappe.db.savepoint(savepoint)
+			try:
+				_fix(doctype, row.name, row.title)
+			except Exception:
+				frappe.db.rollback(save_point=savepoint)
+				frappe.log_error(
+					title=_("Modèle de taxes {0} non renommé").format(row.name),
+					message=_(
+						"Renommez-le « Morocco … » et vérifiez qu'un seul modèle de vente et un seul "
+						"d'achat sont « Par défaut ».\n\n{0}"
+					).format(frappe.get_traceback()),
+				)
 
 
-def _merge_into(doctype: str, duplicate: str, target: str) -> bool:
-	"""Whether the duplicate can be merged into the target: same tax rows. The target then becomes
-	the default template if the duplicate was, so the company keeps one."""
+def _fix(doctype: str, old: str, old_title: str) -> None:
+	title = CORRECT + old_title.removeprefix(MISSPELLED)
+	new = old.replace(old_title, title, 1)
+	if new == old:
+		return
+	merge = bool(frappe.db.exists(doctype, new))
+	if merge and not _can_merge(doctype, old, new):
+		return
+	rename_doc(
+		doctype, old, new, merge=merge, ignore_permissions=True, show_alert=False, rebuild_search=False
+	)
+	if not merge:
+		frappe.db.set_value(doctype, new, "title", title, update_modified=False)
+
+
+def _can_merge(doctype: str, duplicate: str, target: str) -> bool:
+	"""ERPNext's template made again is merged into the renamed one when both are the same: tax rows,
+	disabled, tax category. The target becomes the default if the duplicate was and no other
+	template of the company is, so the company keeps one."""
 	old, new = frappe.get_doc(doctype, duplicate), frappe.get_doc(doctype, target)
-	if _rows(old) != _rows(new):
+	if _content(old) != _content(new):
 		frappe.log_error(
 			title=_("Modèle de taxes {0} non fusionné avec {1}").format(duplicate, target),
 			message=_(
-				"Les deux modèles n'ont pas les mêmes lignes de taxes : choisissez celui à garder et "
-				"fusionnez l'autre (Renommer, « Fusionner avec l'existant »)."
+				"Les deux modèles diffèrent : choisissez celui à garder et fusionnez l'autre "
+				"(Renommer, « Fusionner avec l'existant »)."
 			),
 		)
 		return False
-	if old.get("is_default") and not new.get("is_default"):
+	if (
+		old.get("is_default")
+		and not new.get("is_default")
+		and not frappe.db.exists(
+			doctype, {"company": new.company, "is_default": 1, "name": ("not in", (duplicate, target))}
+		)
+	):
 		frappe.db.set_value(doctype, target, "is_default", 1, update_modified=False)
 	return True
 
 
-def _rows(doc) -> list[tuple]:
-	if doc.doctype == "Item Tax Template":
-		return sorted((row.tax_type, flt(row.tax_rate)) for row in doc.taxes)
-	return sorted((row.account_head, row.charge_type, flt(row.rate)) for row in doc.taxes)
+def _content(doc) -> tuple:
+	header = tuple(doc.get(field) for field in HEADER_FIELDS)
+	rows = sorted(repr(sorted(_row(row).items())) for row in doc.taxes)
+	return header, rows
+
+
+def _row(row) -> dict:
+	values = {}
+	for df in row.meta.fields:
+		if df.fieldname in ROW_BOOKKEEPING or df.fieldtype in frappe.model.no_value_fields:
+			continue
+		value = row.get(df.fieldname)
+		if df.fieldtype in ("Float", "Currency", "Percent"):
+			value = flt(value, row.precision(df.fieldname))
+		values[df.fieldname] = value or None
+	return values

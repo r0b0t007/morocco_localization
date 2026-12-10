@@ -82,15 +82,17 @@ class TestTaxTemplates(IntegrationTestCase):
 			frappe.db.get_value("Tax Rule", rule.name, "sales_tax_template"), f"Morocco VAT 10% - {ABBR}"
 		)
 
-	def test_the_default_template_button_does_nothing_when_they_exist(self):
+	def test_the_default_template_button_refuses_when_they_exist(self):
 		accounts = frappe.db.count("Account", {"company": COMPANY})
-		frappe.get_doc("Company", COMPANY).create_default_tax_template()
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc("Company", COMPANY).create_default_tax_template()
 		self.assert_spelled_right()
 		self.assertEqual(frappe.db.count("Account", {"company": COMPANY}), accounts)
 
-	def test_the_default_template_button_makes_no_duplicate(self):
-		# One template missing: ERPNext makes the six again, the ones that exist are merged.
-		frappe.delete_doc("Sales Taxes and Charges Template", f"Morocco VAT 10% - {ABBR}", force=True)
+	def test_the_default_template_button_makes_them_spelled_right(self):
+		for doctype in DOCTYPES:
+			for name in self.templates(doctype):
+				frappe.delete_doc(doctype, name, force=True)
 		frappe.get_doc("Company", COMPANY).create_default_tax_template()
 		self.assert_spelled_right()
 
@@ -136,12 +138,24 @@ class TestTaxTemplates(IntegrationTestCase):
 		fix_template_names(COMPANY)
 		self.assertTrue(frappe.db.exists(doctype, copy.name))
 
-	def test_a_failure_does_not_stop_the_company_from_being_saved(self):
-		company = frappe.get_doc("Company", COMPANY)
-		with patch.object(tax_templates, "fix_template_names", side_effect=frappe.ValidationError):
-			company.save(ignore_permissions=True)
-		self.assertTrue(
-			frappe.db.exists(
-				"Error Log", {"method": ("like", f"%{COMPANY}%"), "creation": (">=", company.modified)}
-			)
-		)
+	def test_a_failure_is_logged_and_the_others_go_on(self):
+		for doctype in DOCTYPES:
+			self.misspell(doctype, 10)
+		failing = "Sales Taxes and Charges Template"
+		fix = tax_templates._fix
+
+		def fix_or_fail(doctype, *args):
+			if doctype == failing:
+				raise frappe.ValidationError
+			fix(doctype, *args)
+
+		with patch.object(tax_templates, "_fix", side_effect=fix_or_fail):
+			fix_template_names(COMPANY)
+		self.assertTrue(frappe.db.exists(failing, f"Morroco VAT 10% - {ABBR}"))
+		self.assertTrue(frappe.db.exists("Error Log", {"method": ("like", f"%Morroco VAT 10% - {ABBR}%")}))
+		self.assertTrue(frappe.db.exists("Item Tax Template", f"Morocco VAT 10% - {ABBR}"))
+
+	def test_a_company_saved_without_a_change_of_country_is_left_alone(self):
+		self.misspell("Item Tax Template", 10)
+		frappe.get_doc("Company", COMPANY).save(ignore_permissions=True)
+		self.assertTrue(frappe.db.exists("Item Tax Template", f"Morroco VAT 10% - {ABBR}"))
