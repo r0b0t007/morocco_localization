@@ -63,12 +63,15 @@ def warn_shared_ice(doc) -> None:
 	warning only: the ICE identifies a company, and a company's shops or trade names may each be a
 	record; two records may also be a duplicate to merge. Not during imports, patches or installs:
 	Data Import would show the warning as the error of a later failed row. Customers are compared
-	with customers that have identifiers, also when one gets them back by a change of type."""
+	with customers that have identifiers, also when one gets them back, its type changed from
+	Individual. Customers have a type (mandatory): one written without it is not compared."""
 	if doc.doctype not in ("Customer", "Supplier"):
 		return
-	if not (
-		doc.has_value_changed("ice") or (doc.doctype == "Customer" and doc.has_value_changed("customer_type"))
-	):
+	before = doc.get_doc_before_save()
+	regained = (
+		doc.doctype == "Customer" and before is not None and not has_identifiers(before.get("customer_type"))
+	)
+	if not (doc.has_value_changed("ice") or regained):
 		return
 	if frappe.flags.in_import or frappe.flags.in_patch or frappe.flags.in_install or frappe.flags.in_migrate:
 		return
@@ -159,7 +162,9 @@ def warn_missing(doc, method=None) -> None:
 	"""Sales Invoice, on submit: say which legal identifiers the printed invoice will lack.
 
 	A warning, not a refusal: whether a missing identifier blocks the invoice is the tenant's
-	accountant's call. Individuals have no ICE; only customers of type Company are checked."""
+	accountant's call. A customer with identifiers (any type but Individual) is warned about when
+	the invoice has no ICE; an Individual whose record holds identifiers, when they are left off.
+	Not on a credit note: it prints the identifiers of the invoice it corrects."""
 	if not frappe.get_meta("Company").has_field("ice"):
 		return
 	company = frappe.get_cached_doc("Company", doc.company)
@@ -171,22 +176,27 @@ def warn_missing(doc, method=None) -> None:
 				escape_html(doc.company), ", ".join(missing)
 			)
 		)
-	customer = frappe.db.get_value("Customer", doc.customer, ["customer_type", "ice"], as_dict=True) or {}
-	if has_identifiers(customer.get("customer_type")):
-		if not doc.get("ice_client"):
-			messages.append(
-				_("Le client {0} est une entreprise sans ICE : renseignez-le sur sa fiche.").format(
-					escape_html(doc.customer_name or doc.customer)
-				)
+	# A copied ICE means a customer with identifiers: nothing to say, and nothing to read.
+	if not doc.get("return_against") and not doc.get("ice_client"):
+		customer = (
+			frappe.db.get_value(
+				"Customer", doc.customer, ["customer_type", *CUSTOMER_IDENTIFIERS], as_dict=True
 			)
-	elif customer.get("ice"):
-		# Its record holds an ICE that its type keeps off the invoice: a sole trader typed Individual?
-		messages.append(
-			_(
-				"Le client {0} est de type Particulier : son ICE n'est pas imprimé. Si c'est une "
-				"entreprise, changez son type en Société."
-			).format(escape_html(doc.customer_name or doc.customer))
+			or {}
 		)
+		name = escape_html(doc.customer_name or doc.customer)
+		if has_identifiers(customer.get("customer_type")):
+			messages.append(
+				_("Le client {0} est une entreprise sans ICE : renseignez-le sur sa fiche.").format(name)
+			)
+		elif any(customer.get(field) for field in CUSTOMER_IDENTIFIERS):
+			# Its record holds identifiers its type keeps off the invoice: a sole trader typed Individual?
+			messages.append(
+				_(
+					"Le client {0} est de type Individuel : ses ICE, IF et RC ne sont pas imprimés. Si "
+					"c'est une entreprise, changez son type en Société."
+				).format(name)
+			)
 	from morocco_localization.invoice_print import default_payment_mode, is_tva, mentions, tva_accounts
 
 	accounts = tva_accounts(doc.company)

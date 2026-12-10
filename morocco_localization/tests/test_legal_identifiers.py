@@ -152,6 +152,11 @@ class TestLegalIdentifiers(IntegrationTestCase):
 		other.customer_type = "Company"
 		other.save(ignore_permissions=True)
 		self.assertTrue(self.warned())
+		# Between two types with identifiers, nothing changes: no new warning.
+		frappe.clear_messages()
+		other.customer_type = "Partnership"
+		other.save(ignore_permissions=True)
+		self.assertFalse(self.warned())
 		# An individual's ICE is not shown to others as a match: its form hides it.
 		frappe.db.set_value("Customer", other.name, "customer_type", "Individual")
 		frappe.clear_messages()

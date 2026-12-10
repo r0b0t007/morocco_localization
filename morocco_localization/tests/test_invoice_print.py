@@ -559,21 +559,25 @@ class TestInvoicePrint(IntegrationTestCase):
 		self.assertIn("loi 69-21", message)
 
 	def test_the_client_ice_warning_follows_the_client_type(self):
-		# A partnership has an ICE; an individual's, kept off the invoice, is pointed out.
+		# A partnership has an ICE; an individual's identifiers, kept off the invoice, are pointed out.
 		cases = (
-			("Partnership", None, "entreprise sans ICE"),
-			("Individual", CUSTOMER_ICE, "type Particulier"),
-			("Individual", None, None),
+			("Partnership", {}, "entreprise sans ICE"),
+			("Individual", {"ice": CUSTOMER_ICE}, "type Individuel"),
+			("Individual", {"identifiant_fiscal": "IF 1"}, "type Individuel"),
+			("Individual", {}, None),
 		)
-		for customer_type, ice, expected in cases:
-			with self.subTest(customer_type=customer_type, ice=ice):
-				frappe.db.set_value("Customer", CUSTOMER, {"ice": ice, "customer_type": customer_type})
+		for customer_type, identifiers, expected in cases:
+			with self.subTest(customer_type=customer_type, identifiers=identifiers):
+				values = dict.fromkeys(("ice", "identifiant_fiscal", "registre_commerce"))
+				frappe.db.set_value(
+					"Customer", CUSTOMER, {**values, **identifiers, "customer_type": customer_type}
+				)
 				doc = self.draft()
 				self.assertIsNone(doc.ice_client)
 				with patch.object(legal_identifiers.frappe, "msgprint") as msgprint:
 					legal_identifiers.warn_missing(doc)
 				message = msgprint.call_args.args[0] if msgprint.called else ""
-				for text in ("entreprise sans ICE", "type Particulier"):
+				for text in ("entreprise sans ICE", "type Individuel"):
 					(self.assertIn if text == expected else self.assertNotIn)(text, message)
 
 	def test_tva_is_recognised_by_its_account(self):
