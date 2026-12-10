@@ -45,24 +45,31 @@ def validate_ice(doc, method=None) -> None:
 def warn_shared_ice(doc) -> None:
 	"""Customer, Supplier: say which others have the same ICE, when it is entered or changed. A
 	warning only: the ICE identifies a company, and a company's shops or trade names may each be a
-	record; two records may also be a duplicate to merge."""
+	record; two records may also be a duplicate to merge. Not during imports, patches or installs:
+	Data Import would show the warning as the error of a later failed row."""
 	if doc.doctype not in ("Customer", "Supplier") or not doc.has_value_changed("ice"):
 		return
-	others = frappe.get_all(
-		doc.doctype, filters={"ice": doc.ice, "name": ("!=", doc.name)}, pluck="name", limit=5
-	)
-	if others:
-		frappe.msgprint(
-			_(
-				"L'ICE {0} est déjà celui de : {1}. Une même entreprise peut avoir plusieurs "
-				"établissements ; sinon, il s'agit peut-être d'un doublon à fusionner."
-			).format(
-				escape_html(doc.ice),
-				", ".join(frappe.utils.get_link_to_form(doc.doctype, name) for name in others),
-			),
-			title=_("ICE déjà utilisé"),
-			indicator="orange",
+	if frappe.flags.in_import or frappe.flags.in_patch or frappe.flags.in_install or frappe.flags.in_migrate:
+		return
+	filters = {"ice": doc.ice, "name": ("!=", doc.name)}
+	total = frappe.db.count(doc.doctype, filters)
+	if not total:
+		return
+	# Links to the records the user may read, at most five; the others are counted.
+	shown = frappe.get_list(doc.doctype, filters=filters, pluck="name", limit=5)
+	names = ", ".join(frappe.utils.get_link_to_form(doc.doctype, name) for name in shown)
+	if total > len(shown):
+		names = ", ".join(
+			part for part in (names, _("{0} autre(s) fiche(s)").format(total - len(shown))) if part
 		)
+	frappe.msgprint(
+		_(
+			"L'ICE {0} est déjà celui de : {1}. Une même entreprise peut avoir plusieurs "
+			"établissements ; sinon, il s'agit peut-être d'un doublon à fusionner."
+		).format(escape_html(doc.ice), names),
+		title=_("ICE déjà utilisé"),
+		indicator="orange",
+	)
 
 
 # Customer field -> Sales Invoice field.

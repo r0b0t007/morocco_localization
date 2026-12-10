@@ -48,6 +48,9 @@ class TestLegalIdentifiers(IntegrationTestCase):
 	def test_empty_ice_is_allowed(self):
 		self.assertFalse(self.customer("").ice)
 
+	def warned(self):
+		return "ICE déjà utilisé" in " ".join(str(m) for m in frappe.get_message_log())
+
 	def test_a_shared_ice_warns_without_refusing(self):
 		first = self.customer("001234567000089")
 		frappe.clear_messages()
@@ -55,13 +58,52 @@ class TestLegalIdentifiers(IntegrationTestCase):
 			{"doctype": "Customer", "customer_name": "_Test LI Customer 2", "ice": "001234567000089"}
 		).insert(ignore_permissions=True)
 		self.assertEqual(second.ice, "001234567000089")
-		messages = " ".join(str(m) for m in frappe.get_message_log())
-		self.assertIn("ICE déjà utilisé", messages)
-		self.assertIn(first.name, messages)
+		self.assertTrue(self.warned())
+		self.assertIn(first.name, " ".join(str(m) for m in frappe.get_message_log()))
 		# Saved again with the same ICE: no new warning.
 		frappe.clear_messages()
 		second.save(ignore_permissions=True)
-		self.assertNotIn("ICE déjà utilisé", " ".join(str(m) for m in frappe.get_message_log()))
+		self.assertFalse(self.warned())
+
+	def test_an_ice_changed_to_one_in_use_warns(self):
+		self.customer("001234567000089")
+		other = frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "_Test LI Customer 2", "ice": "009876543000021"}
+		).insert(ignore_permissions=True)
+		frappe.clear_messages()
+		other.ice = "001234567000089"
+		other.save(ignore_permissions=True)
+		self.assertTrue(self.warned())
+
+	def test_a_unique_ice_or_an_import_does_not_warn(self):
+		self.customer("001234567000089")
+		frappe.clear_messages()
+		frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "_Test LI Customer 2", "ice": "009876543000021"}
+		).insert(ignore_permissions=True)
+		self.assertFalse(self.warned())
+		frappe.flags.in_import = True
+		try:
+			frappe.get_doc(
+				{
+					"doctype": "Customer",
+					"customer_name": "_Test LI Customer 3",
+					"customer_type": "Company",  # an import sets no defaults
+					"ice": "001234567000089",
+				}
+			).insert(ignore_permissions=True)
+		finally:
+			frappe.flags.in_import = False
+		self.assertFalse(self.warned())
+
+	def test_suppliers_are_compared_with_suppliers(self):
+		self.customer("001234567000089")
+		frappe.clear_messages()
+		supplier = frappe.new_doc("Supplier")
+		supplier.supplier_name = "_Test LI Supplier"
+		supplier.ice = "001234567000089"
+		validate_ice(supplier)
+		self.assertFalse(self.warned())  # the same company may be a customer and a supplier
 
 	def test_company_and_supplier_ice(self):
 		for doctype in ("Company", "Supplier"):
