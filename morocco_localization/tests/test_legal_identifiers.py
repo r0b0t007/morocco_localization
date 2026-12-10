@@ -3,7 +3,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from morocco_localization.legal_identifiers import validate_ice
+from morocco_localization.legal_identifiers import copy_customer_identifiers, validate_ice
 
 SAVEPOINT = "test_legal_identifiers"
 
@@ -104,6 +104,95 @@ class TestLegalIdentifiers(IntegrationTestCase):
 		supplier.ice = "001234567000089"
 		validate_ice(supplier)
 		self.assertFalse(self.warned())  # the same company may be a customer and a supplier
+
+	def test_the_identifiers_are_hidden_for_individuals(self):
+		meta = frappe.get_meta("Customer")
+		for field in ("ice", "identifiant_fiscal", "registre_commerce"):
+			self.assertEqual(
+				meta.get_field(field).depends_on, "eval:doc.customer_type != 'Individual'", field
+			)
+
+	def test_an_individual_ice_is_cleaned_not_checked(self):
+		# Its form hides the ICE: an old wrong one must not stop a save that cannot correct it.
+		doc = frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": "_Test LI Individual",
+				"customer_type": "Individual",
+				"ice": "123 45",
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(doc.ice, "12345")
+		# Its type changed, the ICE shows again and is checked.
+		doc.customer_type = "Company"
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+		# A partnership (SNC, SCS) has an ICE, checked as a company's.
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{
+					"doctype": "Customer",
+					"customer_name": "_Test LI Partnership",
+					"customer_type": "Partnership",
+					"ice": "12345",
+				}
+			).insert(ignore_permissions=True)
+
+	def test_an_individual_back_to_company_is_compared(self):
+		self.customer("001234567000089")
+		other = frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": "_Test LI Individual",
+				"customer_type": "Individual",
+				"ice": "001234567000089",
+			}
+		).insert(ignore_permissions=True)
+		frappe.clear_messages()
+		other.customer_type = "Company"
+		other.save(ignore_permissions=True)
+		self.assertTrue(self.warned())
+		# Between two types with identifiers, nothing changes: no new warning.
+		frappe.clear_messages()
+		other.customer_type = "Partnership"
+		other.save(ignore_permissions=True)
+		self.assertFalse(self.warned())
+		# An individual's ICE is not shown to others as a match: its form hides it.
+		frappe.db.set_value("Customer", other.name, "customer_type", "Individual")
+		frappe.clear_messages()
+		frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "_Test LI Customer 3", "ice": "001234567000089"}
+		).insert(ignore_permissions=True)
+		self.assertTrue(self.warned())  # the first customer
+		self.assertNotIn(other.name, " ".join(str(m) for m in frappe.get_message_log()))
+
+	def test_an_individual_gives_its_invoices_no_identifiers(self):
+		identifiers = ("001234567000089", "IF 1", "RC 1")
+		doc = frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": "_Test LI Client",
+				"ice": identifiers[0],
+				"identifiant_fiscal": identifiers[1],
+				"registre_commerce": identifiers[2],
+			}
+		).insert(ignore_permissions=True)
+		invoice = frappe.new_doc("Sales Invoice")
+		invoice.customer = doc.name
+		for customer_type, expected in (
+			("Company", identifiers),
+			("Partnership", identifiers),
+			("Individual", (None, None, None)),
+		):
+			with self.subTest(customer_type=customer_type):
+				frappe.db.set_value("Customer", doc.name, "customer_type", customer_type)
+				copy_customer_identifiers(invoice)
+				self.assertEqual(
+					(invoice.ice_client, invoice.identifiant_fiscal_client, invoice.registre_commerce_client),
+					expected,
+				)
+		# Kept on the record, for a change of type back.
+		self.assertEqual(frappe.db.get_value("Customer", doc.name, "ice"), identifiers[0])
 
 	def test_company_and_supplier_ice(self):
 		for doctype in ("Company", "Supplier"):
