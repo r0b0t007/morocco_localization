@@ -88,4 +88,6 @@ class TestAmountInWords(IntegrationTestCase):
 		)
 
 	def test_currency_missing_from_the_table_reads_by_its_code(self):
-		self.assertEqual(montant_en_lettres(1200.5, "XOF"), "mille deux cents XOF et 50/100")
+		# XTS, ISO's code for tests: no site has it, so its fraction is the default hundredth. (A real
+		# code such as XOF takes its Currency record's fraction, which differs between sites.)
+		self.assertEqual(montant_en_lettres(1200.5, "XTS"), "mille deux cents XTS et 50/100")
