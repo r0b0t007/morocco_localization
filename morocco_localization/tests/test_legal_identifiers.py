@@ -48,6 +48,21 @@ class TestLegalIdentifiers(IntegrationTestCase):
 	def test_empty_ice_is_allowed(self):
 		self.assertFalse(self.customer("").ice)
 
+	def test_a_shared_ice_warns_without_refusing(self):
+		first = self.customer("001234567000089")
+		frappe.clear_messages()
+		second = frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "_Test LI Customer 2", "ice": "001234567000089"}
+		).insert(ignore_permissions=True)
+		self.assertEqual(second.ice, "001234567000089")
+		messages = " ".join(str(m) for m in frappe.get_message_log())
+		self.assertIn("ICE déjà utilisé", messages)
+		self.assertIn(first.name, messages)
+		# Saved again with the same ICE: no new warning.
+		frappe.clear_messages()
+		second.save(ignore_permissions=True)
+		self.assertNotIn("ICE déjà utilisé", " ".join(str(m) for m in frappe.get_message_log()))
+
 	def test_company_and_supplier_ice(self):
 		for doctype in ("Company", "Supplier"):
 			with self.subTest(doctype=doctype):
