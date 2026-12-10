@@ -103,7 +103,11 @@ fixtures = [
 # before_install = "morocco_localization.install.before_install"
 # Morocco's regions as territories (CHW-109). On a new site the setup wizard runs after the apps
 # are installed and creates the territory tree: the regions are set up once it is done.
-after_install = "morocco_localization.regions.after_install"
+# A site with companies already: their « Morroco VAT » tax templates are renamed (CHW-102).
+after_install = [
+	"morocco_localization.regions.after_install",
+	"morocco_localization.tax_templates.after_install",
+]
 setup_wizard_complete = "morocco_localization.regions.after_setup_wizard"
 
 # Cheque account for companies created before the setting or by a fixture (CHW-110). Default print
@@ -203,10 +207,14 @@ doc_events = {
 	"Print Settings": {
 		"validate": "morocco_localization.invoice_numbering.keep_draft_heading",
 	},
-	# A new company gets its account for cheques to cash, when turned on (CHW-110).
+	# A new company gets its account for cheques to cash, when turned on (CHW-110), and ERPNext's
+	# « Morroco VAT » tax templates renamed « Morocco VAT » (CHW-102).
 	"Company": {
 		"validate": "morocco_localization.legal_identifiers.validate_ice",
-		"on_update": "morocco_localization.cheque_account.company_saved",
+		"on_update": [
+			"morocco_localization.cheque_account.company_saved",
+			"morocco_localization.tax_templates.company_saved",
+		],
 	},
 	"Customer": {
 		"validate": "morocco_localization.legal_identifiers.validate_ice",
@@ -256,6 +264,8 @@ extend_doctype_class = {
 	doctype: ["morocco_localization.amount_in_words.FrenchAmountInWords"]
 	for doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice")
 }
+# The « create default tax template » button makes ERPNext's « Morroco VAT » templates (CHW-102).
+extend_doctype_class["Company"] = ["morocco_localization.tax_templates.CompanyTaxTemplates"]
 
 # Overriding Methods
 # ------------------------------
