@@ -80,7 +80,14 @@ class TestRegions(IntegrationTestCase):
 
 	def test_wizard_names_are_looked_up_in_the_site_language(self):
 		frappe.db.set_single_value("System Settings", "language", "fr")
-		self.assertIn("Reste du monde", regions._wizard_names("Rest Of The World"))
+		# A stand-in French translation: test sites may have no compiled translations.
+		french = {"Rest Of The World": "Reste du monde"}
+
+		def translate(msg, lang=None, context=None):
+			return french.get(msg, msg) if lang == "fr" else msg
+
+		with patch.object(regions, "_", side_effect=translate):
+			self.assertIn("Reste du monde", regions._wizard_names("Rest Of The World"))
 
 	def test_wizard_never_fails_on_the_regions(self):
 		errors = frappe.db.count("Error Log")
