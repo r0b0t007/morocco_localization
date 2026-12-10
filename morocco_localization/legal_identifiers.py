@@ -11,6 +11,12 @@ shows on reprints of older invoices.
 The ICE (Identifiant Commun de l'Entreprise) has 15 digits. Spaces typed in it are removed; any
 other form is refused. A customer or supplier given an ICE that another already has gets a warning,
 not a refusal (CHW-109). The other identifiers vary in length and are kept as typed.
+
+A customer of type Individual, a consumer, has none: its form hides them, its ICE is not refused (spaces
+are still removed) nor compared with others, and it gives none to its invoices. Companies and
+partnerships (SNC, SCS) have them, and so does a customer with no type, ERPNext's default being
+Company. A sole trader with an ICE is a Company here. What an Individual's record holds is kept, and
+shows again if its type changes (CHW-103).
 """
 
 import re
@@ -20,6 +26,12 @@ from frappe import _
 from frappe.utils import cint, escape_html, flt
 
 ICE_DIGITS = 15
+# The customer type without legal identifiers; the form hides them for it (Custom Fields).
+INDIVIDUAL_TYPE = "Individual"
+
+
+def has_identifiers(customer_type: str | None) -> bool:
+	return customer_type != INDIVIDUAL_TYPE
 
 
 def clean_ice(value: str | None) -> str:
@@ -27,10 +39,14 @@ def clean_ice(value: str | None) -> str:
 
 
 def validate_ice(doc, method=None) -> None:
-	"""Company, Customer, Supplier: a filled ICE has exactly 15 digits."""
+	"""Company, Customer, Supplier: a filled ICE has exactly 15 digits. An Individual customer's is
+	only cleaned: its form hides the ICE, which could not be corrected there."""
 	if not doc.meta.has_field("ice") or not doc.get("ice"):
 		return
 	ice = clean_ice(doc.ice)
+	if doc.doctype == "Customer" and not has_identifiers(doc.get("customer_type")):
+		doc.ice = ice
+		return
 	if not re.fullmatch(rf"[0-9]{{{ICE_DIGITS}}}", ice):
 		frappe.throw(
 			_("L'ICE doit compter exactement {0} chiffres ({1} saisi).").format(
@@ -46,12 +62,19 @@ def warn_shared_ice(doc) -> None:
 	"""Customer, Supplier: say which others have the same ICE, when it is entered or changed. A
 	warning only: the ICE identifies a company, and a company's shops or trade names may each be a
 	record; two records may also be a duplicate to merge. Not during imports, patches or installs:
-	Data Import would show the warning as the error of a later failed row."""
-	if doc.doctype not in ("Customer", "Supplier") or not doc.has_value_changed("ice"):
+	Data Import would show the warning as the error of a later failed row. Customers are compared
+	with customers that have identifiers, also when one gets them back by a change of type."""
+	if doc.doctype not in ("Customer", "Supplier"):
+		return
+	if not (
+		doc.has_value_changed("ice") or (doc.doctype == "Customer" and doc.has_value_changed("customer_type"))
+	):
 		return
 	if frappe.flags.in_import or frappe.flags.in_patch or frappe.flags.in_install or frappe.flags.in_migrate:
 		return
 	filters = {"ice": doc.ice, "name": ("!=", doc.name)}
+	if doc.doctype == "Customer":
+		filters["customer_type"] = ("!=", INDIVIDUAL_TYPE)
 	total = frappe.db.count(doc.doctype, filters)
 	if not total:
 		return
@@ -82,7 +105,8 @@ CUSTOMER_IDENTIFIERS = {
 
 def copy_customer_identifiers(doc, method=None) -> None:
 	"""Sales Invoice: copy the customer's identifiers on each save and on submit (not after). A
-	credit note copies those printed on the invoice it corrects."""
+	credit note copies those printed on the invoice it corrects. An Individual customer gives none,
+	whatever its record holds."""
 	fields = {source: target for source, target in CUSTOMER_IDENTIFIERS.items() if doc.meta.has_field(target)}
 	if not fields:
 		return
@@ -90,7 +114,9 @@ def copy_customer_identifiers(doc, method=None) -> None:
 		values = frappe.db.get_value("Sales Invoice", doc.return_against, list(fields.values()), as_dict=True)
 		values = {source: (values or {}).get(target) for source, target in fields.items()}
 	elif doc.customer:
-		values = frappe.db.get_value("Customer", doc.customer, list(fields), as_dict=True)
+		values = frappe.db.get_value("Customer", doc.customer, [*fields, "customer_type"], as_dict=True)
+		if values and not has_identifiers(values.customer_type):
+			values = None
 	else:
 		values = None
 	for source, target in fields.items():
@@ -99,7 +125,8 @@ def copy_customer_identifiers(doc, method=None) -> None:
 
 def fill_invoice_identifiers() -> None:
 	"""Patch, once: invoices saved before the copy existed take their customer's current
-	identifiers. Only empty fields are filled; cancelled invoices are left as they are."""
+	identifiers. Only empty fields are filled; cancelled invoices are left as they are, and so are
+	Individual customers' invoices (the rule of copy_customer_identifiers)."""
 	meta = frappe.get_meta("Sales Invoice")
 	for source, target in CUSTOMER_IDENTIFIERS.items():
 		if not meta.has_field(target) or not frappe.get_meta("Customer").has_field(source):
@@ -112,6 +139,7 @@ def fill_invoice_identifiers() -> None:
 			.on(customer.name == invoice.customer)
 			.set(invoice[target], customer[source])
 			.where(invoice.docstatus != 2)
+			.where(customer.customer_type.isnull() | (customer.customer_type != INDIVIDUAL_TYPE))
 			.where((invoice[target].isnull()) | (invoice[target] == ""))
 			.where(customer[source].isnotnull() & (customer[source] != ""))
 			.run()
@@ -143,14 +171,21 @@ def warn_missing(doc, method=None) -> None:
 				escape_html(doc.company), ", ".join(missing)
 			)
 		)
-	if (
-		not doc.get("ice_client")
-		and frappe.db.get_value("Customer", doc.customer, "customer_type") == "Company"
-	):
-		messages.append(
-			_("Le client {0} est une société sans ICE : renseignez-le sur sa fiche.").format(
-				escape_html(doc.customer_name or doc.customer)
+	customer = frappe.db.get_value("Customer", doc.customer, ["customer_type", "ice"], as_dict=True) or {}
+	if has_identifiers(customer.get("customer_type")):
+		if not doc.get("ice_client"):
+			messages.append(
+				_("Le client {0} est une entreprise sans ICE : renseignez-le sur sa fiche.").format(
+					escape_html(doc.customer_name or doc.customer)
+				)
 			)
+	elif customer.get("ice"):
+		# Its record holds an ICE that its type keeps off the invoice: a sole trader typed Individual?
+		messages.append(
+			_(
+				"Le client {0} est de type Particulier : son ICE n'est pas imprimé. Si c'est une "
+				"entreprise, changez son type en Société."
+			).format(escape_html(doc.customer_name or doc.customer))
 		)
 	from morocco_localization.invoice_print import default_payment_mode, is_tva, mentions, tva_accounts
 

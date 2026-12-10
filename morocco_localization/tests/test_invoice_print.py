@@ -558,6 +558,24 @@ class TestInvoicePrint(IntegrationTestCase):
 		self.assertIn("Aucun mode de règlement", message)
 		self.assertIn("loi 69-21", message)
 
+	def test_the_client_ice_warning_follows_the_client_type(self):
+		# A partnership has an ICE; an individual's, kept off the invoice, is pointed out.
+		cases = (
+			("Partnership", None, "entreprise sans ICE"),
+			("Individual", CUSTOMER_ICE, "type Particulier"),
+			("Individual", None, None),
+		)
+		for customer_type, ice, expected in cases:
+			with self.subTest(customer_type=customer_type, ice=ice):
+				frappe.db.set_value("Customer", CUSTOMER, {"ice": ice, "customer_type": customer_type})
+				doc = self.draft()
+				self.assertIsNone(doc.ice_client)
+				with patch.object(legal_identifiers.frappe, "msgprint") as msgprint:
+					legal_identifiers.warn_missing(doc)
+				message = msgprint.call_args.args[0] if msgprint.called else ""
+				for text in ("entreprise sans ICE", "type Particulier"):
+					(self.assertIn if text == expected else self.assertNotIn)(text, message)
+
 	def test_tva_is_recognised_by_its_account(self):
 		"""A tax on the net total on another account is not TVA: printed after the total TTC."""
 		levy = {
