@@ -14,6 +14,12 @@ again. The button refuses when the company has them, as it did before the rename
 country back to Morocco still makes them again: each is merged into the renamed one when the two
 are the same (links moved, duplicate deleted), and left for a person to sort out otherwise.
 
+ERPNext also writes « VAT 20% @ 20.0 » on each tax row it makes (taxes_setup.py), in English, and
+ERPNext's own print formats (quotes, orders, delivery notes, purchases) and the tax breakup show the
+row's description as the tax line's label: it becomes « TVA 20 % » on the templates and on draft
+documents, at the same moments, when the row's rate is still the one in the text. Submitted and
+cancelled documents keep what they printed. « Facture Maroc » prints its own TVA label and rate.
+
 Not done in a before_insert renaming the title: ERPNext inserts with ignore_if_duplicate, and Frappe
 then inserts the template's tax rows under the existing one, which would charge the TVA twice.
 """
@@ -38,17 +44,24 @@ HEADER_FIELDS = ("disabled", "tax_category")
 # Not compared on tax rows.
 ROW_BOOKKEEPING = {"name", "parent", "parentfield", "parenttype", "idx", "docstatus"}
 
+# ERPNext's description of its Moroccan tax rows, the label printed instead, and the rate the row
+# must still have (a copy changed to 14 % keeps its text and is left for a person to relabel).
+DESCRIPTIONS = {"VAT 20% @ 20.0": ("TVA 20 %", 20), "VAT 10% @ 10.0": ("TVA 10 %", 10)}
+TAX_ROWS = ("Sales Taxes and Charges", "Purchase Taxes and Charges")
+
 
 def company_saved(doc, method=None) -> None:
 	"""Company, on update: ERPNext makes the templates in its own on_update, which runs first, when
 	the company is new or its country changed (check_country_change, on validate, sets the flag)."""
 	if doc.country == COUNTRY and frappe.flags.country_change:
 		fix_template_names(doc.name)
+		fix_tax_descriptions(doc.name)
 
 
 def after_install() -> None:
-	"""Companies made before the app was installed; the patch is marked done at install."""
+	"""Companies made before the app was installed; the patches are marked done at install."""
 	fix_template_names()
+	fix_tax_descriptions()
 
 
 class CompanyTaxTemplates:
@@ -70,6 +83,7 @@ class CompanyTaxTemplates:
 		super().create_default_tax_template()
 		if self.country == COUNTRY:
 			fix_template_names(self.name)
+			fix_tax_descriptions(self.name)
 
 
 def _has_templates(company: str) -> bool:
@@ -119,6 +133,27 @@ def _fix(doctype: str, old: str, old_title: str) -> None:
 	)
 	if not merge:
 		frappe.db.set_value(doctype, new, "title", title, update_modified=False)
+
+
+def fix_tax_descriptions(company: str | None = None) -> None:
+	"""ERPNext's English description on the tax rows of a Moroccan company, or of all of them,
+	becomes its French label: templates and draft documents only (docstatus 0)."""
+	companies = [company] if company else frappe.get_all("Company", {"country": COUNTRY}, pluck="name")
+	if not companies:
+		return
+	account = frappe.qb.DocType("Account")
+	of_companies = frappe.qb.from_(account).select(account.name).where(account.company.isin(companies))
+	for child in TAX_ROWS:
+		row = frappe.qb.DocType(child)
+		for english, (french, rate) in DESCRIPTIONS.items():
+			(
+				frappe.qb.update(row)
+				.set(row.description, french)
+				.where(row.description == english)
+				.where(row.rate == rate)
+				.where(row.docstatus == 0)
+				.where(row.account_head.isin(of_companies))
+			).run()
 
 
 def _can_merge(doctype: str, duplicate: str, target: str) -> bool:

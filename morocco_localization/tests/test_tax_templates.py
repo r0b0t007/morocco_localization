@@ -1,5 +1,5 @@
-"""ERPNext's « Morroco VAT » tax templates renamed « Morocco VAT » (CHW-102). Fictional company,
-rolled back after each test."""
+"""ERPNext's « Morroco VAT » tax templates renamed « Morocco VAT » (CHW-102), their tax rows labelled
+in French (CHW-109). Fictional company, rolled back after each test."""
 
 from unittest.mock import patch
 
@@ -8,7 +8,7 @@ from frappe.model.rename_doc import rename_doc
 from frappe.tests import IntegrationTestCase
 
 from morocco_localization import tax_templates
-from morocco_localization.tax_templates import DOCTYPES, fix_template_names
+from morocco_localization.tax_templates import DOCTYPES, TAX_ROWS, fix_tax_descriptions, fix_template_names
 
 COMPANY = "_Test Société TVA ML"
 ABBR = "_TSTM"
@@ -159,3 +159,66 @@ class TestTaxTemplates(IntegrationTestCase):
 		self.misspell("Item Tax Template", 10)
 		frappe.get_doc("Company", COMPANY).save(ignore_permissions=True)
 		self.assertTrue(frappe.db.exists("Item Tax Template", f"Morroco VAT 10% - {ABBR}"))
+
+	def tax_rows(self):
+		"""Description of each tax row of the company's sales and purchase templates."""
+		return {
+			child: {
+				row.parent: row.description
+				for row in frappe.get_all(
+					child,
+					{
+						"parent": (
+							"in",
+							list(self.templates(f"{child.split()[0]} Taxes and Charges Template")),
+						)
+					},
+					["parent", "description"],
+				)
+			}
+			for child in TAX_ROWS
+		}
+
+	def test_a_new_company_gets_french_tax_labels(self):
+		for child, rows in self.tax_rows().items():
+			self.assertEqual(
+				rows,
+				{f"Morocco VAT 20% - {ABBR}": "TVA 20 %", f"Morocco VAT 10% - {ABBR}": "TVA 10 %"},
+				child,
+			)
+
+	def test_english_labels_become_french_on_drafts_only(self):
+		child = "Sales Taxes and Charges"
+		draft, submitted = (
+			frappe.db.get_value(child, {"parent": f"Morocco VAT {rate}% - {ABBR}"}) for rate in (20, 10)
+		)
+		frappe.db.set_value(child, draft, "description", "VAT 20% @ 20.0")
+		# a submitted document's row, as the condition sees it
+		frappe.db.set_value(child, submitted, {"description": "VAT 10% @ 10.0", "docstatus": 1})
+		fix_tax_descriptions("_Test another company")
+		self.assertEqual(frappe.db.get_value(child, draft, "description"), "VAT 20% @ 20.0")
+		fix_tax_descriptions(COMPANY)
+		self.assertEqual(frappe.db.get_value(child, draft, "description"), "TVA 20 %")
+		self.assertEqual(frappe.db.get_value(child, submitted, "description"), "VAT 10% @ 10.0")
+
+	def test_a_row_whose_rate_changed_keeps_its_label(self):
+		child = "Sales Taxes and Charges"
+		row = frappe.db.get_value(child, {"parent": f"Morocco VAT 20% - {ABBR}"})
+		frappe.db.set_value(child, row, {"description": "VAT 20% @ 20.0", "rate": 14})
+		fix_tax_descriptions(COMPANY)
+		self.assertEqual(frappe.db.get_value(child, row, "description"), "VAT 20% @ 20.0")
+
+	def test_a_company_of_another_country_is_left_alone(self):
+		child = "Sales Taxes and Charges"
+		row = frappe.db.get_value(child, {"parent": f"Morocco VAT 20% - {ABBR}"})
+		frappe.db.set_value(child, row, "description", "VAT 20% @ 20.0")
+		frappe.db.set_value("Company", COMPANY, "country", "France")
+		fix_tax_descriptions()
+		self.assertEqual(frappe.db.get_value(child, row, "description"), "VAT 20% @ 20.0")
+
+	def test_a_label_typed_by_hand_is_kept(self):
+		child = "Purchase Taxes and Charges"
+		row = frappe.db.get_value(child, {"parent": f"Morocco VAT 20% - {ABBR}"})
+		frappe.db.set_value(child, row, "description", "TVA facturée 20 %")
+		fix_tax_descriptions()
+		self.assertEqual(frappe.db.get_value(child, row, "description"), "TVA facturée 20 %")
