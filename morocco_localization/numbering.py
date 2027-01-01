@@ -8,8 +8,13 @@ app that numbers documents with Document Naming Rules sets them up with
   it never does so for a naming rule. `give_back_last_rule_number` (on_trash, every doctype) does
   the same for a rule: deleting the draft that holds a rule's last number lowers its counter, so
   the next document takes that number again.
+- Since 16.68 Frappe counts a rule's documents per resolved prefix and ignores the rule's counter:
+  with the month in the prefix, numbers restart each month. A rule with « Compteur continu »
+  (compteur_continu) keeps the single counter it had before (`ContinuousCounter`). The rules set up
+  here have it; a rule made in Desk follows Frappe unless the box is ticked.
 - The rule is found from the document's name, not from its fields: a draft's fields may have
   changed since a rule named it.
+- Only rules with « Compteur continu » give numbers back: the others do not use the rule's counter.
 - Only drafts give their number back. A submitted then cancelled document keeps its number: it
   was issued. Deleting a draft that is not the last still leaves a hole, as with a naming series.
 """
@@ -20,6 +25,7 @@ import frappe
 from frappe.model import log_types
 from frappe.model.document import DOCTYPES_FOR_DOCTYPE
 from frappe.model.naming import is_autoincremented, parse_naming_series
+from frappe.utils import cint, evaluate_filters
 
 # Kept in line with frappe.model.naming.set_naming_from_document_naming_rule, which never applies
 # rules to these doctypes and lists the rules with the same filters and order (same cache key).
@@ -27,6 +33,23 @@ IGNORED_DOCTYPES = {*log_types, *DOCTYPES_FOR_DOCTYPE, "DefaultValue", "Patch Lo
 
 # Date parts of a prefix and their width (frappe.model.naming.parse_naming_series).
 DATE_PARTS = {"YY": 2, "MM": 2, "DD": 2, "YYYY": 4, "JJJ": 3, "WW": 2}
+
+
+class ContinuousCounter:
+	"""Extends Document Naming Rule: one counter for every prefix the rule gives."""
+
+	def apply(self, doc) -> None:
+		if not cint(self.get("compteur_continu")):
+			return super().apply(doc)
+		if self.conditions and not evaluate_filters(
+			doc, [(self.document_type, d.field, d.condition, d.value) for d in self.conditions]
+		):
+			return
+		prefix = parse_naming_series(self.prefix, doc=doc)
+		# Locked until the end of the transaction: two users never get the same number.
+		counter = cint(frappe.db.get_value(self.doctype, self.name, "counter", for_update=True)) + 1
+		doc.name = prefix + "%0*d" % (self.prefix_digits, counter)
+		frappe.db.set_value(self.doctype, self.name, "counter", counter)
 
 
 def setup_document_naming_rules(rules) -> None:
@@ -50,6 +73,7 @@ def setup_document_naming_rules(rules) -> None:
 				"prefix": spec["prefix"],
 				"prefix_digits": spec["prefix_digits"],
 				"priority": spec.get("priority", 1),
+				"compteur_continu": 1,
 				"conditions": [
 					{"field": field, "condition": condition, "value": value}
 					for field, condition, value in conditions
@@ -94,9 +118,32 @@ def give_back_last_rule_number(doc, method=None) -> None:
 	if len(matches) != 1:
 		return
 	rule, number = matches[0]
+	if not cint(rule.get("compteur_continu")):
+		return
 	counter = frappe.db.get_value("Document Naming Rule", rule.name, "counter", for_update=True) or 0
 	if counter and number == "%0*d" % (rule.prefix_digits, counter):
 		frappe.db.set_value("Document Naming Rule", rule.name, "counter", counter - 1)
+
+
+def make_existing_rules_continuous() -> None:
+	"""Tick « Compteur continu » on every rule, and raise a counter left behind by the numbers Frappe
+	16.68 gave without it, so that no number is given twice. Never lowers a counter."""
+	for name in frappe.get_all("Document Naming Rule", pluck="name"):
+		rule = frappe.get_doc("Document Naming Rule", name)
+		values = {"compteur_continu": 1}
+		last = last_number_given(rule)
+		if last > cint(rule.counter):
+			values["counter"] = last
+		frappe.db.set_value("Document Naming Rule", name, values)
+
+
+def last_number_given(rule) -> int:
+	"""Highest number among the documents this rule could have named."""
+	if not frappe.db.table_exists(rule.document_type):
+		return 0
+	pattern = re.compile(name_pattern(rule.prefix, frappe.new_doc(rule.document_type)) + r"(\d+)")
+	names = frappe.get_all(rule.document_type, pluck="name")
+	return max((int(m.group(1)) for m in map(pattern.fullmatch, map(str, names)) if m), default=0)
 
 
 def number_in_name(rule, doc) -> str | None:

@@ -92,9 +92,11 @@ jinja = {
 	"methods": ["morocco_localization.invoice_print.ml_facture"],
 }
 
-# Legal identifiers on Company, Customer, Supplier and Sales Invoice (CHW-103).
+# Legal identifiers on Company, Customer, Supplier and Sales Invoice (CHW-103). « Compteur continu »
+# on naming rules, with their counter editable again (CHW-109).
 fixtures = [
 	{"dt": "Custom Field", "filters": [["module", "=", "Morocco Localization"]]},
+	{"dt": "Property Setter", "filters": [["module", "=", "Morocco Localization"]]},
 ]
 
 # Installation
@@ -266,6 +268,8 @@ extend_doctype_class = {
 }
 # The « create default tax template » button makes ERPNext's « Morroco VAT » templates (CHW-102).
 extend_doctype_class["Company"] = ["morocco_localization.tax_templates.CompanyTaxTemplates"]
+# Naming rules that keep one counter from a month to the next (CHW-109).
+extend_doctype_class["Document Naming Rule"] = ["morocco_localization.numbering.ContinuousCounter"]
 
 # Overriding Methods
 # ------------------------------
