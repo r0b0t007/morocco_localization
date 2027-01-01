@@ -14,7 +14,8 @@ app that numbers documents with Document Naming Rules sets them up with
   here have it; a rule made in Desk follows Frappe unless the box is ticked.
 - The rule is found from the document's name, not from its fields: a draft's fields may have
   changed since a rule named it.
-- Only rules with « Compteur continu » give numbers back: the others do not use the rule's counter.
+- Only rules with « Compteur continu » give numbers back: since 16.68 the others do not use the
+  rule's counter.
 - Only drafts give their number back. A submitted then cancelled document keeps its number: it
   was issued. Deleting a draft that is not the last still leaves a hole, as with a naming series.
 """
@@ -37,6 +38,17 @@ DATE_PARTS = {"YY": 2, "MM": 2, "DD": 2, "YYYY": 4, "JJJ": 3, "WW": 2}
 
 class ContinuousCounter:
 	"""Extends Document Naming Rule: one counter for every prefix the rule gives."""
+
+	def validate(self) -> None:
+		super().validate()
+		if not self.has_value_changed("compteur_continu"):
+			return
+		# The counter taking over starts after the numbers the other one gave.
+		if cint(self.compteur_continu):
+			self.counter = max(cint(self.counter), last_number_given(self))
+		elif not self.is_new():
+			for prefix, number in last_numbers_by_prefix(self).items():
+				raise_series(prefix, number)
 
 	def apply(self, doc) -> None:
 		if not cint(self.get("compteur_continu")):
@@ -126,24 +138,51 @@ def give_back_last_rule_number(doc, method=None) -> None:
 
 
 def make_existing_rules_continuous() -> None:
-	"""Tick « Compteur continu » on every rule, and raise a counter left behind by the numbers Frappe
-	16.68 gave without it, so that no number is given twice. Never lowers a counter."""
+	"""Tick « Compteur continu » on every rule: with this app, all were made for a single counter.
+
+	A counter left behind by the numbers Frappe 16.68 gave without it is raised, so that no number is
+	given twice. Never lowers a counter. A rule meant to restart with its prefix is unticked in Desk."""
 	for name in frappe.get_all("Document Naming Rule", pluck="name"):
 		rule = frappe.get_doc("Document Naming Rule", name)
-		values = {"compteur_continu": 1}
-		last = last_number_given(rule)
-		if last > cint(rule.counter):
-			values["counter"] = last
+		values = {"compteur_continu": 1, "counter": max(cint(rule.counter), last_number_given(rule))}
 		frappe.db.set_value("Document Naming Rule", name, values)
 
 
 def last_number_given(rule) -> int:
 	"""Highest number among the documents this rule could have named."""
-	if not frappe.db.table_exists(rule.document_type):
-		return 0
-	pattern = re.compile(name_pattern(rule.prefix, frappe.new_doc(rule.document_type)) + r"(\d+)")
-	names = frappe.get_all(rule.document_type, pluck="name")
-	return max((int(m.group(1)) for m in map(pattern.fullmatch, map(str, names)) if m), default=0)
+	return max(last_numbers_by_prefix(rule).values(), default=0)
+
+
+def last_numbers_by_prefix(rule) -> dict[str, int]:
+	"""Highest number given for each prefix, read from the names of the documents."""
+	if not rule.prefix or not frappe.db.table_exists(rule.document_type):
+		return {}
+	# After a field's value, which may end in digits, only the padded width tells where the number
+	# starts. Elsewhere a number may have outgrown its width (BR with 1 digit: 12).
+	digits = r"\d{%d}" % rule.prefix_digits if ends_with_a_field(rule.prefix) else r"\d+"
+	prefix = name_pattern(rule.prefix, frappe.new_doc(rule.document_type))
+	pattern = re.compile(f"({prefix})({digits})")
+	last: dict[str, int] = {}
+	for name in frappe.get_all(rule.document_type, pluck="name"):
+		match = pattern.fullmatch(str(name))
+		if match:
+			last[match.group(1)] = max(last.get(match.group(1), 0), int(match.group(2)))
+	return last
+
+
+def ends_with_a_field(prefix: str) -> bool:
+	part = [p for p in prefix.split(".") if p and not p.startswith("#")][-1:]
+	return bool(part) and part[0] not in DATE_PARTS and part[0].isidentifier() and "." in prefix
+
+
+def raise_series(prefix: str, number: int) -> None:
+	"""Move Frappe's own counter for this prefix forward, never back."""
+	series = frappe.qb.DocType("Series")
+	current = frappe.qb.from_(series).select(series.current).where(series.name == prefix).for_update().run()
+	if not current:
+		frappe.qb.into(series).columns(series.name, series.current).insert(prefix, number).run()
+	elif cint(current[0][0]) < number:
+		frappe.qb.update(series).set(series.current, number).where(series.name == prefix).run()
 
 
 def number_in_name(rule, doc) -> str | None:
