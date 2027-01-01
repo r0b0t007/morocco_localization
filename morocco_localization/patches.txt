@@ -9,3 +9,4 @@ morocco_localization.patches.v0_2.fill_invoice_identifiers
 morocco_localization.patches.v0_2.setup_regions
 morocco_localization.patches.v0_3.fix_vat_template_names
 morocco_localization.patches.v0_4.french_tax_descriptions
+morocco_localization.patches.v0_5.continuous_rule_counters

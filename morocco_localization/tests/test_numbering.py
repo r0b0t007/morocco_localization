@@ -8,6 +8,8 @@ from frappe.utils import get_datetime
 from morocco_localization.numbering import (
 	find_rule,
 	give_back_last_rule_number,
+	last_number_given,
+	make_existing_rules_continuous,
 	setup_document_naming_rules,
 )
 
@@ -28,7 +30,7 @@ RULES = [
 		"document_type": "ToDo",
 		"prefix": LOW,
 		"prefix_digits": 1,
-		"priority": 50,
+		"priority": 40,
 		"conditions": [("priority", "=", "Low")],
 	},
 ]
@@ -134,3 +136,77 @@ class TestNumbering(IntegrationTestCase):
 		last.docstatus = 2
 		give_back_last_rule_number(last)
 		self.assertEqual(counter(HIGH), before)
+
+	def test_counter_runs_on_from_a_month_to_the_next(self):
+		"""Frappe 16.68 and later restart at 1 for each new prefix."""
+		frappe.db.set_value("Document Naming Rule", {"prefix": HIGH}, "counter", 41)
+		with freeze_time("2031-11-30 18:00:00"):
+			self.assertEqual(todo().name, "TSTH3111-042")
+		with freeze_time("2031-12-01 08:00:00"):
+			self.assertEqual(todo().name, "TSTH3112-043")
+		self.assertEqual(counter(HIGH), 43)
+
+	def test_unticked_rule_is_left_to_frappe(self):
+		rule = find_rule("ToDo", [("priority", "=", "Low")])
+		frappe.db.set_value("Document Naming Rule", rule, "compteur_continu", 0)
+		self.addCleanup(frappe.db.set_value, "Document Naming Rule", rule, "compteur_continu", 1)
+		with patch(
+			"frappe.core.doctype.document_naming_rule.document_naming_rule.DocumentNamingRule.apply"
+		) as core:
+			todo("Low")
+			core.assert_called_once()
+			todo("High")
+			core.assert_called_once()
+
+	def test_existing_rules_continue_after_the_highest_number_given(self):
+		rule = find_rule("ToDo", [("priority", "=", "Low")])
+		frappe.db.set_value("Document Naming Rule", rule, "counter", 11)
+		with freeze_time("2031-11-15 08:00:00"):
+			self.assertEqual(todo("Low").name, "TSTL3111-12")
+		# as on a site where Frappe 16.68 numbered without the rule's counter
+		frappe.db.set_value("Document Naming Rule", rule, {"counter": 3, "compteur_continu": 0})
+		high = counter(HIGH) + 500
+		frappe.db.set_value("Document Naming Rule", {"prefix": HIGH}, "counter", high)
+
+		make_existing_rules_continuous()
+		with freeze_time("2031-12-15 08:00:00"):
+			self.assertEqual(todo("Low").name, "TSTL3112-13")
+		# a counter already ahead is never lowered
+		self.assertEqual(counter(HIGH), high)
+
+	def test_counter_can_be_set_in_the_form(self):
+		field = frappe.get_meta("Document Naming Rule").get_field("counter")
+		self.assertFalse(field.hidden)
+		self.assertFalse(field.read_only)
+
+	def test_ticking_the_box_continues_after_the_numbers_given(self):
+		rule = frappe.get_doc("Document Naming Rule", find_rule("ToDo", [("priority", "=", "Low")]))
+		rule.db_set({"compteur_continu": 1, "counter": 70})
+		with freeze_time("2032-01-15 08:00:00"):
+			self.assertEqual(todo("Low").name, "TSTL3201-71")
+		rule.db_set({"compteur_continu": 0, "counter": 0})
+		rule.reload()
+		rule.compteur_continu = 1
+		rule.save()
+		self.assertEqual(rule.counter, 71)
+		with freeze_time("2032-02-15 08:00:00"):
+			self.assertEqual(todo("Low").name, "TSTL3202-72")
+
+	def test_unticking_the_box_repeats_no_number(self):
+		rule = frappe.get_doc("Document Naming Rule", find_rule("ToDo", [("priority", "=", "Low")]))
+		self.addCleanup(rule.db_set, "compteur_continu", 1)
+		rule.db_set({"compteur_continu": 1, "counter": 80})
+		with freeze_time("2032-03-15 08:00:00"):
+			self.assertEqual(todo("Low").name, "TSTL3203-81")
+			rule.reload()
+			rule.compteur_continu = 0
+			rule.save()
+			self.assertEqual(todo("Low").name, "TSTL3203-82")
+
+	def test_a_field_ending_in_digits_is_not_read_as_the_number(self):
+		name = "TSTF-C2600007"
+		frappe.get_doc({"doctype": "ToDo", "description": "Test", "name": name}).insert(set_name=name)
+		rule = frappe.new_doc(
+			"Document Naming Rule", document_type="ToDo", prefix="TSTF-.reference_name.", prefix_digits=5
+		)
+		self.assertEqual(last_number_given(rule), 7)
